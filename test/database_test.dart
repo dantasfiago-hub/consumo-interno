@@ -47,12 +47,20 @@ void main() {
           '_sector_id': 'hortifruti',
         });
       });
-      final all = await db.consumptions(sectorId: 'hortifruti');
+      final all = await db.consumptions(
+        sectorId: 'hortifruti',
+        search: 'arroz',
+      );
       expect(all, hasLength(61));
       expect(all.every((c) => c.sectorId == 'hortifruti'), isTrue);
-      final first = await db.consumptions(sectorId: 'hortifruti', limit: 50);
+      final first = await db.consumptions(
+        sectorId: 'hortifruti',
+        search: 'arroz',
+        limit: 50,
+      );
       final last = await db.consumptions(
         sectorId: 'hortifruti',
+        search: 'arroz',
         limit: 50,
         offset: 50,
       );
@@ -61,6 +69,12 @@ void main() {
       expect([...first, ...last].map((c) => c.id), all.map((c) => c.id));
       expect(first.first.id, 'c118');
       expect((await db.consumptions(limit: 1)).single.id, 'c119');
+      final kitchen = await db.consumptions(
+        sectorId: 'cozinha',
+        search: 'arroz',
+      );
+      expect(kitchen, hasLength(60));
+      expect(kitchen.every((c) => c.sectorId == 'cozinha'), isTrue);
       await expectLater(db.consumptions(limit: 0), throwsArgumentError);
       await expectLater(db.consumptions(offset: -1), throwsArgumentError);
       await expectLater(
@@ -72,38 +86,173 @@ void main() {
   test(
     'Atualização do SQLite v2 preserva registros e cria índice de histórico',
     () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'migration_history_',
+      await db.close();
+      db = LocalDatabase(
+        NativeDatabase.memory(
+          setup: (database) {
+            database.execute(
+              'CREATE TABLE records(kind TEXT NOT NULL,id TEXT NOT NULL,code TEXT,body TEXT NOT NULL,PRIMARY KEY(kind,id))',
+            );
+            database.execute(
+              'CREATE TABLE incoming(kind TEXT NOT NULL,id TEXT NOT NULL,code TEXT,body TEXT NOT NULL,PRIMARY KEY(kind,id))',
+            );
+            database
+                .execute('INSERT INTO records(kind,id,body) VALUES(?,?,?)', [
+                  'consumption',
+                  'legacy-v2',
+                  jsonEncode(sample().toJson()..['id'] = 'legacy-v2'),
+                ]);
+            database.execute('PRAGMA user_version=2');
+          },
+        ),
       );
-      final file = File('${directory.path}/dados.sqlite');
-      final old = LocalDatabase(NativeDatabase(file));
-      try {
-        await old.acceptRemote('consumption', sample().toJson());
-        await old.customStatement('DROP INDEX consumption_history');
-        await old.customStatement('PRAGMA user_version = 2');
-      } finally {
-        await old.close();
-      }
-      final upgraded = LocalDatabase(NativeDatabase(file));
-      try {
-        expect((await upgraded.consumptions(limit: 50)).single.id, 'c');
-        final indexes = await upgraded
-            .customSelect(
-              "SELECT name FROM sqlite_master WHERE type='index' AND name='consumption_history'",
-            )
-            .get();
-        expect(indexes, hasLength(1));
-        expect(
-          (await upgraded.customSelect('PRAGMA user_version').getSingle())
-              .read<int>('user_version'),
-          3,
-        );
-      } finally {
-        await upgraded.close();
-        await directory.delete(recursive: true);
-      }
+      expect(
+        (await db.consumptions(search: 'arroz', limit: 50)).single.id,
+        'legacy-v2',
+      );
+      final indexes = await db
+          .customSelect(
+            "SELECT name FROM sqlite_master WHERE type='index' AND name='consumption_history'",
+          )
+          .get();
+      expect(indexes, hasLength(1));
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        4,
+      );
+      expect(
+        (await db
+                .customSelect(
+                  "SELECT search_text FROM records WHERE kind='consumption' AND id='legacy-v2'",
+                )
+                .getSingle())
+            .read<String>('search_text'),
+        contains('arroz'),
+      );
     },
   );
+  test('Busca do SQLite v3 é preenchida em lotes durante a migração', () async {
+    await db.close();
+    db = LocalDatabase(
+      NativeDatabase.memory(
+        setup: (database) {
+          database.execute(
+            'CREATE TABLE records(kind TEXT NOT NULL,id TEXT NOT NULL,code TEXT,body TEXT NOT NULL,PRIMARY KEY(kind,id))',
+          );
+          database.execute(
+            'CREATE TABLE incoming(kind TEXT NOT NULL,id TEXT NOT NULL,code TEXT,body TEXT NOT NULL,PRIMARY KEY(kind,id))',
+          );
+          database.execute('INSERT INTO records(kind,id,body) VALUES(?,?,?)', [
+            'consumption',
+            'legacy-v3',
+            jsonEncode(sample().toJson()..['id'] = 'legacy-v3'),
+          ]);
+          database.execute('PRAGMA user_version=3');
+        },
+      ),
+    );
+    expect(
+      (await db.consumptions(
+        search: 'ARROZ',
+        limit: 10,
+      )).map((c) => c.id).toList(),
+      ['legacy-v3'],
+    );
+    expect(
+      (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+        'user_version',
+      ),
+      4,
+    );
+    expect(
+      (await db
+              .customSelect(
+                "SELECT search_text FROM records WHERE kind='consumption' AND id='legacy-v3'",
+              )
+              .getSingle())
+          .read<String>('search_text'),
+      contains('arroz'),
+    );
+  });
+  test('Busca paginada em 20 mil registros mantém resultado limitado', () async {
+    for (var start = 0; start < 20000; start += 500) {
+      await db.batch((batch) {
+        final end = (start + 500).clamp(0, 20000);
+        for (var i = start; i < end; i++) {
+          final id = 'large-${i.toString().padLeft(5, '0')}';
+          final body = {
+            'id': id,
+            'date': '2026-09-30',
+            'created_at': '2026-09-30T00:00:00Z',
+            'operator': 'Ana',
+            'sector': 'Padaria',
+            'note': '',
+            'status': 'confirmed',
+            'version': 1,
+            'items': [
+              {
+                'id': 'item-$i',
+                'product_id': 'product-$i',
+                'code': '0001',
+                'description': i == 19999 ? 'Marcador raro' : 'Arroz',
+                'unit': 'UN',
+                'amount': 1000,
+                'total_cents': 100,
+              },
+            ],
+          };
+          batch.customStatement(
+            'INSERT INTO records(kind,id,body,search_text) VALUES(?,?,?,?)',
+            [
+              'consumption',
+              id,
+              jsonEncode(body),
+              id == 'large-19999'
+                  ? '2026-09-30 30/09/2026 ana padaria arroz marcador raro 0001'
+                  : '2026-09-30 30/09/2026 ana padaria arroz 0001',
+            ],
+          );
+        }
+      });
+    }
+    final watch = Stopwatch()..start();
+    final result = await db.consumptions(search: 'marcador raro', limit: 51);
+    watch.stop();
+    expect(result.map((c) => c.id), ['large-19999']);
+    expect(result.length, lessThanOrEqualTo(51));
+    expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+  });
+  test('Busca ignora acentos e cobre data, operador, setor e código', () async {
+    final body = sample().toJson()
+      ..['id'] = 'searchable'
+      ..['date'] = '2026-09-30'
+      ..['operator'] = 'André'
+      ..['sector'] = 'Horti Fruti'
+      ..['_sector_id'] = 'hortifruti'
+      ..['items'] = [
+        sample().items.single.toJson()
+          ..['code'] = '00042'
+          ..['description'] = 'Açúcar',
+      ];
+    await db.acceptRemote('consumption', body);
+
+    for (final term in [
+      'acucar',
+      'ANDRE',
+      'horti fruti',
+      '30/09/2026',
+      '00042',
+    ]) {
+      expect(
+        (await db.consumptions(search: term, limit: 10)).single.id,
+        'searchable',
+        reason: 'Termo de busca: $term',
+      );
+    }
+    expect(await db.consumptions(search: '%', limit: 10), isEmpty);
+  });
   test(
     'Produto e fila são gravados atomicamente; código não duplica',
     () async {

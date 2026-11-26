@@ -14,6 +14,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../domain/models.dart';
 import '../../core/access/sectors.dart';
+import '../../core/formatting/search.dart';
 import '../../features/exports/domain/export.dart';
 
 const uuid = Uuid();
@@ -53,7 +54,7 @@ class LocalDatabase extends GeneratedDatabase {
   }
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
   @override
   Iterable<TableInfo<Table, dynamic>> get allTables => [];
   @override
@@ -62,7 +63,7 @@ class LocalDatabase extends GeneratedDatabase {
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (_) async {
       await customStatement(
-        'CREATE TABLE records(kind TEXT NOT NULL, id TEXT NOT NULL, code TEXT, body TEXT NOT NULL, PRIMARY KEY(kind,id))',
+        'CREATE TABLE records(kind TEXT NOT NULL, id TEXT NOT NULL, code TEXT, body TEXT NOT NULL, search_text TEXT, PRIMARY KEY(kind,id))',
       );
       await customStatement(
         "CREATE UNIQUE INDEX unique_product_code ON records(code) WHERE kind='product'",
@@ -77,7 +78,7 @@ class LocalDatabase extends GeneratedDatabase {
         'CREATE TABLE archives(id TEXT PRIMARY KEY, body TEXT NOT NULL)',
       );
       await customStatement(
-        'CREATE TABLE incoming(kind TEXT NOT NULL,id TEXT NOT NULL,code TEXT,body TEXT NOT NULL,PRIMARY KEY(kind,id))',
+        'CREATE TABLE incoming(kind TEXT NOT NULL,id TEXT NOT NULL,code TEXT,body TEXT NOT NULL,search_text TEXT,PRIMARY KEY(kind,id))',
       );
       await _createConsumptionIndex();
     },
@@ -91,6 +92,16 @@ class LocalDatabase extends GeneratedDatabase {
         );
       }
       if (from < 3) await _createConsumptionIndex();
+      if (from < 4) {
+        await customStatement(
+          'ALTER TABLE records ADD COLUMN search_text TEXT',
+        );
+        await customStatement(
+          'ALTER TABLE incoming ADD COLUMN search_text TEXT',
+        );
+        await _backfillSearchText('records');
+        await _backfillSearchText('incoming');
+      }
     },
     beforeOpen: (_) async {
       await customStatement('PRAGMA foreign_keys = ON');
@@ -100,6 +111,52 @@ class LocalDatabase extends GeneratedDatabase {
   Future<void> _createConsumptionIndex() => customStatement(
     "CREATE INDEX consumption_history ON records(json_extract(body, '\$.created_at') DESC, id DESC) WHERE kind='consumption'",
   );
+
+  String _consumptionSearchText(Json body) {
+    final values = <String>[
+      '${body['date'] ?? ''}',
+      '${body['operator'] ?? ''}',
+      '${body['sector'] ?? ''}',
+    ];
+    final assignedSector = body['_sector_id'];
+    if (assignedSector is String) values.add(sectorLabel(assignedSector));
+    final date = body['date'];
+    if (date is String) {
+      final parts = date.split('-');
+      if (parts.length == 3) values.add('${parts[2]}/${parts[1]}/${parts[0]}');
+    }
+    final items = body['items'];
+    if (items is List) {
+      for (final item in items) {
+        if (item is Map) {
+          values
+            ..add('${item['code'] ?? ''}')
+            ..add('${item['description'] ?? ''}');
+        }
+      }
+    }
+    return normalizeSearch(values.join(' '));
+  }
+
+  Future<void> _backfillSearchText(String table) async {
+    while (true) {
+      final rows = await customSelect(
+        'SELECT id,body FROM $table WHERE kind=\'consumption\' AND search_text IS NULL ORDER BY id LIMIT 200',
+      ).get();
+      if (rows.isEmpty) return;
+      await batch((updates) {
+        for (final row in rows) {
+          updates.customStatement(
+            'UPDATE $table SET search_text=? WHERE kind=\'consumption\' AND id=?',
+            [
+              _consumptionSearchText(decodeObject(row.read<String>('body'))),
+              row.read<String>('id'),
+            ],
+          );
+        }
+      });
+    }
+  }
 
   Future<String?> setting(String key) async {
     final r = await customSelect(
@@ -148,6 +205,7 @@ class LocalDatabase extends GeneratedDatabase {
     'SELECT body FROM records WHERE kind=? ORDER BY rowid DESC',
     variables: [Variable.withString(kind)],
   ).get()).map((r) => decodeObject(r.read<String>('body'))).toList();
+
   /// Cheap emptiness check; avoids decoding every record of the kind.
   Future<bool> hasRecords(String kind) async => (await customSelect(
     'SELECT 1 FROM records WHERE kind=? LIMIT 1',
@@ -199,6 +257,7 @@ class LocalDatabase extends GeneratedDatabase {
   /// Unbounded reads are reserved for reports, backups and explicit searches.
   Future<List<Consumption>> consumptions({
     String? sectorId,
+    String? search,
     int? limit,
     int offset = 0,
   }) async {
@@ -209,10 +268,16 @@ class LocalDatabase extends GeneratedDatabase {
       throw ArgumentError.value(sectorId, 'sectorId', 'Setor inválido.');
     }
     final variables = <Variable>[];
+    final normalizedSearch = search == null || search.trim().isEmpty
+        ? null
+        : normalizeSearch(search.trim());
+    final searchClause = normalizedSearch == null
+        ? ''
+        : " AND search_text LIKE ? ESCAPE '\\'";
     final pagination = limit != null || offset > 0 ? ' LIMIT ? OFFSET ?' : '';
     String select;
     if (sectorId == null) {
-      select = "SELECT body FROM records WHERE kind='consumption'";
+      select = "SELECT body FROM records WHERE kind='consumption'$searchClause";
     } else {
       // Preserve the legacy display-name fallback used by Consumption.sectorId.
       // The normalization is chained through CTEs: SQLite builds before 3.51
@@ -259,12 +324,21 @@ class LocalDatabase extends GeneratedDatabase {
         final source = number == 1
             ? "records WHERE kind='consumption'"
             : 's${number - 1}';
-        stages.add('s$number(body, id, v) AS (SELECT body, id, $expression FROM $source)');
+        stages.add(
+          's$number(body, id, search_text, v) AS (SELECT body, id, search_text, $expression FROM $source)',
+        );
       }
       select =
           'WITH ${stages.join(', ')} SELECT body FROM s${stages.length} '
-          "WHERE coalesce(json_extract(body, '\$._sector_id'), v)=?";
+          "WHERE coalesce(json_extract(body, '\$._sector_id'), v)=?$searchClause";
       variables.add(Variable.withString(sectorId));
+    }
+    if (normalizedSearch != null) {
+      final escaped = normalizedSearch
+          .replaceAll('\\', '\\\\')
+          .replaceAll('%', '\\%')
+          .replaceAll('_', '\\_');
+      variables.add(Variable.withString('%$escaped%'));
     }
     if (pagination.isNotEmpty) {
       variables.addAll([
@@ -288,12 +362,13 @@ class LocalDatabase extends GeneratedDatabase {
       body = {...body, 'photo': null, 'photo_hash': hash};
     }
     await customStatement(
-      'INSERT INTO records(kind,id,code,body) VALUES(?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET code=excluded.code,body=excluded.body',
+      'INSERT INTO records(kind,id,code,body,search_text) VALUES(?,?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET code=excluded.code,body=excluded.body,search_text=excluded.search_text',
       [
         kind,
         body['id'],
         kind == 'product' ? body['code'] : null,
         jsonEncode(body),
+        kind == 'consumption' ? _consumptionSearchText(body) : null,
       ],
     );
   }
@@ -328,8 +403,7 @@ class LocalDatabase extends GeneratedDatabase {
     for (final i in c.items) {
       if (i.amount <= 0 ||
           i.totalCents < 0 ||
-          (i.totalCents == 0 &&
-              sectorRequiresPrice(c.sectorId ?? c.sector)) ||
+          (i.totalCents == 0 && sectorRequiresPrice(c.sectorId ?? c.sector)) ||
           i.amount > 999999999999 ||
           i.totalCents > 999999999999 ||
           !['UN', 'KG'].contains(i.unit) ||
@@ -470,12 +544,13 @@ class LocalDatabase extends GeneratedDatabase {
         body['photo_hash'] = hash;
       }
       await customStatement(
-        'INSERT INTO incoming(kind,id,code,body) VALUES(?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET code=excluded.code,body=excluded.body',
+        'INSERT INTO incoming(kind,id,code,body,search_text) VALUES(?,?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET code=excluded.code,body=excluded.body,search_text=excluded.search_text',
         [
           kind,
           row['id'],
           kind == 'product' ? body['code'] : null,
           jsonEncode(body),
+          kind == 'consumption' ? _consumptionSearchText(body) : null,
         ],
       );
     }
@@ -490,7 +565,7 @@ class LocalDatabase extends GeneratedDatabase {
       'UPDATE records SET code=NULL WHERE kind=\'product\' AND EXISTS(SELECT 1 FROM incoming i WHERE i.kind=records.kind AND i.id=records.id) AND NOT EXISTS(SELECT 1 FROM outbox o WHERE o.kind=records.kind AND o.entity_id=records.id)',
     );
     await customStatement(
-      'INSERT INTO records(kind,id,code,body) SELECT i.kind,i.id,i.code,i.body FROM incoming i WHERE NOT EXISTS(SELECT 1 FROM outbox o WHERE o.kind=i.kind AND o.entity_id=i.id) ON CONFLICT(kind,id) DO UPDATE SET code=excluded.code,body=excluded.body',
+      'INSERT INTO records(kind,id,code,body,search_text) SELECT i.kind,i.id,i.code,i.body,i.search_text FROM incoming i WHERE NOT EXISTS(SELECT 1 FROM outbox o WHERE o.kind=i.kind AND o.entity_id=i.id) ON CONFLICT(kind,id) DO UPDATE SET code=excluded.code,body=excluded.body,search_text=excluded.search_text',
     );
     if (operatorId != null) {
       await customStatement('DELETE FROM records WHERE kind=\'batch\'');

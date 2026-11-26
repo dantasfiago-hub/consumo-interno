@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'consumption_query_builder.dart';
 import 'package:flutter/material.dart';
 import '../../../core/access/sectors.dart';
@@ -20,38 +22,57 @@ class HistoryPage extends StatefulWidget {
 }
 
 class _HistoryPageState extends State<HistoryPage> {
-  String query = '';
-  int visibleCount = 50;
-  int reloadGeneration = 0;
+  String query = '', committedQuery = '';
+  bool debouncing = false;
+  Timer? _searchTimer;
+
+  @override
+  void dispose() {
+    _searchTimer?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => ConsumptionQueryBuilder(
     state: widget.state,
     active: widget.active,
-    limit: query.isEmpty ? visibleCount + 1 : null,
-    cacheKey: query,
-    reloadKey: reloadGeneration,
+    search: committedQuery,
+    cacheKey: committedQuery,
+    paginated: true,
+    pageSize: 50,
     loader: widget.loader,
-    builder: (context, records, loading, error) =>
-        _buildContent(context, records, loading, error),
+    builder:
+        (
+          context,
+          records,
+          loading,
+          error, {
+          required hasMore,
+          required loadMore,
+          required retry,
+        }) => _buildContent(
+          context,
+          records,
+          loading,
+          error,
+          hasMore: hasMore,
+          loadMore: loadMore,
+          retry: retry,
+        ),
   );
 
   Widget _buildContent(
     BuildContext context,
     List<Consumption> source,
     bool loading,
-    Object? loadError,
-  ) {
-    final matches = source
-        .where(
-          (c) =>
-              '${c.date} ${c.operatorName} ${sectorLabel(c.assignedSector ?? c.sector)} ${c.items.map((i) => i.description).join(' ')}'
-                  .toLowerCase()
-                  .contains(query.toLowerCase()),
-        )
-        .take(visibleCount + 1)
-        .toList();
-    final hasMore = matches.length > visibleCount;
-    final records = matches.take(visibleCount).toList();
+    Object? loadError, {
+    required bool hasMore,
+    required VoidCallback loadMore,
+    required VoidCallback retry,
+  }) {
+    final visibleLoading = loading || debouncing;
+    final visibleError = debouncing ? null : loadError;
+    final records = source;
     return Padding(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -62,10 +83,7 @@ class _HistoryPageState extends State<HistoryPage> {
             'Confira os lançamentos e acompanhe o envio.',
           ),
           TextField(
-            onChanged: (v) => setState(() {
-              query = v;
-              visibleCount = 50;
-            }),
+            onChanged: _searchChanged,
             decoration: const InputDecoration(
               prefixIcon: Icon(Icons.search),
               hintText: 'Buscar data, responsável, setor ou produto',
@@ -73,31 +91,31 @@ class _HistoryPageState extends State<HistoryPage> {
           ),
           const SizedBox(height: 16),
           SizedBox(
-            height: loading ? 4 : 0,
-            child: loading ? const LinearProgressIndicator() : null,
+            height: visibleLoading ? 4 : 0,
+            child: visibleLoading ? const LinearProgressIndicator() : null,
           ),
-          if (loadError != null && records.isNotEmpty)
+          if (visibleError != null && records.isNotEmpty)
             MaterialBanner(
               content: Text(
-                'Não foi possível atualizar o histórico: ${friendlyError(loadError)}',
+                'Não foi possível atualizar o histórico: ${friendlyError(visibleError)}',
               ),
               leading: const Icon(Icons.warning_amber_outlined),
               actions: [
                 TextButton(
-                  onPressed: _retry,
+                  onPressed: retry,
                   child: const Text('Tentar novamente'),
                 ),
               ],
             ),
           Expanded(
             child: records.isEmpty
-                ? _emptyOrStatus(loadError, loading)
+                ? _emptyOrStatus(visibleError, visibleLoading, retry)
                 : ListView.builder(
                     itemCount: records.length + (hasMore ? 1 : 0),
                     itemBuilder: (context, index) {
                       if (index == records.length) {
                         return TextButton(
-                          onPressed: () => setState(() => visibleCount += 50),
+                          onPressed: visibleLoading ? null : loadMore,
                           child: const Text('Carregar mais'),
                         );
                       }
@@ -191,7 +209,22 @@ class _HistoryPageState extends State<HistoryPage> {
     );
   }
 
-  Widget _emptyOrStatus(Object? error, bool loading) {
+  void _searchChanged(String value) {
+    _searchTimer?.cancel();
+    setState(() {
+      query = value;
+      debouncing = true;
+    });
+    _searchTimer = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      setState(() {
+        committedQuery = query;
+        debouncing = false;
+      });
+    });
+  }
+
+  Widget _emptyOrStatus(Object? error, bool loading, VoidCallback retry) {
     if (loading) {
       return const Center(
         child: CircularProgressIndicator(
@@ -217,7 +250,7 @@ class _HistoryPageState extends State<HistoryPage> {
               Text(friendlyError(error), textAlign: TextAlign.center),
               const SizedBox(height: 16),
               FilledButton.icon(
-                onPressed: _retry,
+                onPressed: retry,
                 icon: const Icon(Icons.refresh),
                 label: const Text('Tentar novamente'),
               ),
@@ -227,14 +260,14 @@ class _HistoryPageState extends State<HistoryPage> {
       );
     }
     return EmptyState(
-      query.isEmpty ? 'Nenhum lançamento' : 'Nenhum resultado para a busca',
-      query.isEmpty
+      committedQuery.isEmpty
+          ? 'Nenhum lançamento'
+          : 'Nenhum resultado para a busca',
+      committedQuery.isEmpty
           ? 'Os consumos registrados aparecerão aqui.'
           : 'Tente outro termo de busca.',
     );
   }
-
-  void _retry() => setState(() => reloadGeneration++);
 
   Future<void> _classify(BuildContext context, Consumption c) async {
     final selected = await showDialog<String>(

@@ -37,6 +37,8 @@ flutter analyze
 flutter test
 ```
 
+Na primeira abertura após esta atualização, o SQLite local migra automaticamente para o schema 4 e preenche o índice textual do histórico em lotes. Mantenha uma cópia de segurança e deixe a primeira abertura terminar; não é necessário executar SQL no Supabase.
+
 Para deixar a conexão incorporada, configure `config/connection.local.json` e use `--dart-define-from-file=config/connection.local.json` ao compilar. O modelo está em `config/connection.example.json`. Android release exige o kit de assinatura privado existente ([guia](docs/COMPILAR_ANDROID.md)); Windows exige Flutter e Visual Studio C++ no Windows. A pasta `supabase` pode permanecer no projeto; os SQL precisam ser executados separadamente na nuvem. Recompile todos os aparelhos depois de atualizar: os binários anteriores não incluem as alterações novas.
 
 Os testes de backend (`tests_backend`, `npm ci && npm test`) aplicam `schema.sql` e todas as migrações em ordem num PostgreSQL em memória.

@@ -39,8 +39,16 @@ class _ExportsPageState extends State<ExportsPage> {
     state: widget.state,
     active: widget.active && selectedSector.isNotEmpty,
     sectorId: selectedSector.isEmpty ? null : selectedSector,
-    builder: (context, records, loading, error) =>
-        _buildContent(context, records, loading, error),
+    builder:
+        (
+          context,
+          records,
+          loading,
+          error, {
+          required hasMore,
+          required loadMore,
+          required retry,
+        }) => _buildContent(context, records, loading, error),
   );
 
   Widget _buildContent(

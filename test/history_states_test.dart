@@ -59,7 +59,7 @@ void main() {
     final state = await createState(tester);
     final result = Completer<List<Consumption>>();
     await tester.pumpWidget(
-      page(state, ({sectorId, limit, offset = 0}) => result.future),
+      page(state, ({sectorId, search, limit, offset = 0}) => result.future),
     );
 
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
@@ -79,6 +79,7 @@ void main() {
     var calls = 0;
     Future<List<Consumption>> loader({
       String? sectorId,
+      String? search,
       int? limit,
       int offset = 0,
     }) async {
@@ -109,7 +110,7 @@ void main() {
   ) async {
     final state = await createState(tester);
     await tester.pumpWidget(
-      page(state, ({sectorId, limit, offset = 0}) async => []),
+      page(state, ({sectorId, search, limit, offset = 0}) async => []),
     );
     await tester.pumpAndSettle();
     expect(find.text('Nenhum lançamento'), findsOneWidget);
@@ -128,6 +129,7 @@ void main() {
     var calls = 0;
     Future<List<Consumption>> loader({
       String? sectorId,
+      String? search,
       int? limit,
       int offset = 0,
     }) async {
@@ -158,6 +160,46 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('Ana'), findsWidgets);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('busca aplica debounce e descarta resultado que chega atrasado', (
+    tester,
+  ) async {
+    final state = await createState(tester);
+    final requests = <String, Completer<List<Consumption>>>{};
+    Future<List<Consumption>> loader({
+      String? sectorId,
+      String? search,
+      int? limit,
+      int offset = 0,
+    }) {
+      final request = Completer<List<Consumption>>();
+      requests[search ?? ''] = request;
+      return request.future;
+    }
+
+    await tester.pumpWidget(page(state, loader));
+    requests['']!.complete([]);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'antigo');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 299));
+    expect(requests.containsKey('antigo'), isFalse);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(requests.containsKey('antigo'), isTrue);
+
+    await tester.enterText(find.byType(TextField), 'novo');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(requests.containsKey('novo'), isTrue);
+    requests['novo']!.complete([record()]);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Ana'), findsOneWidget);
+
+    requests['antigo']!.complete([]);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Ana'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

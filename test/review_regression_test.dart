@@ -18,13 +18,19 @@ class FailingReadDatabase extends LocalDatabase {
   @override
   Future<List<Consumption>> consumptions({
     String? sectorId,
+    String? search,
     int? limit,
     int offset = 0,
   }) {
     if (failReads) {
       throw StateError('Falha de leitura posterior ao commit');
     }
-    return super.consumptions(sectorId: sectorId, limit: limit, offset: offset);
+    return super.consumptions(
+      sectorId: sectorId,
+      search: search,
+      limit: limit,
+      offset: offset,
+    );
   }
 }
 

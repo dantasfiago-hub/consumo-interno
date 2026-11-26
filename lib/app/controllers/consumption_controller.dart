@@ -8,6 +8,7 @@ class ConsumptionController {
   ConsumptionController(this.db, this.session);
   Future<List<Consumption>> load({
     String? sectorId,
+    String? search,
     int? limit,
     int offset = 0,
   }) async {
@@ -19,6 +20,7 @@ class ConsumptionController {
     }
     return db.consumptions(
       sectorId: session.canManage ? sectorId : session.sectorId,
+      search: search,
       limit: limit,
       offset: offset,
     );
