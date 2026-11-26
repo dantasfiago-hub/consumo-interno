@@ -113,7 +113,10 @@ void main() {
         );
         await state.recordExportSaved({'id': 'batch-id', 'version': 2});
         expect(state.exportReceipts.length, 1);
-        await other.restore(await db.backup());
+        await other.restore(
+          await db.backup(),
+          confirmUnauthenticated: () async => true,
+        );
         expect(jsonDecode((await other.setting('favorites'))!), ['produto']);
         expect(
           jsonDecode((await other.setting('export_profile'))!)['decimal'],

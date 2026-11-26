@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/app_state.dart';
+import '../../../core/backup/backup_confirmation.dart';
 import '../../../core/files/file_service.dart';
 import '../../../core/widgets/common.dart';
 import 'appearance_card.dart';
@@ -129,6 +130,8 @@ class _SettingsPageState extends State<SettingsPage> {
                                       key.text,
                                       store.text,
                                       password.text,
+                                      confirmUnauthenticatedBackup: () =>
+                                          confirmUnauthenticatedBackup(context),
                                     );
                                     if (mounted) password.clear();
                                   }, 'Aparelho ativado e sincronizado.'),
@@ -185,7 +188,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Inclui produtos, fotos, consumos, lotes, perfil, favoritos e operações pendentes. Não inclui senhas. Guarde o arquivo em um local protegido. A restauração exige uma instalação sem registros.',
+                        'Inclui produtos, fotos, consumos, lotes, perfil, favoritos e operações pendentes. Não inclui senhas. Guarde o arquivo em um local protegido. A restauração exige uma instalação sem registros. Arquivos v2 só restauram no aparelho cuja chave segura os autenticou; formatos antigos pedem confirmação do administrador.',
                       ),
                       const SizedBox(height: 12),
                       const Text(
@@ -199,6 +202,9 @@ class _SettingsPageState extends State<SettingsPage> {
                             'cloud_backup_last',
                             'cloud_backup_error',
                             'backup_directory',
+                            'backup_restore_last_authentication',
+                            'backup_restore_last_at',
+                            'backup_restore_last_source',
                           ].map(widget.state.db.setting),
                         ),
                         builder: (context, snapshot) {
@@ -220,6 +226,16 @@ class _SettingsPageState extends State<SettingsPage> {
                               Text(
                                 'Pasta adicional/configurada: ${values[4] ?? 'Pasta privada do aplicativo'}',
                               ),
+                              if (values[6] != null) ...[
+                                Text(
+                                  'Última restauração (${values[7] ?? 'origem desconhecida'}): ${values[6]}',
+                                ),
+                                Text(
+                                  values[5] == 'authenticated'
+                                      ? 'Envelope v2 autenticado.'
+                                      : 'Formato antigo não autenticado; confirmação registrada na auditoria local.',
+                                ),
+                              ],
                             ],
                           );
                         },
@@ -278,7 +294,8 @@ class _SettingsPageState extends State<SettingsPage> {
                             onPressed: busy
                                 ? null
                                 : () => _run(() async {
-                                    final data = await widget.state.db.backup();
+                                    final data = await widget.state.backups
+                                        .export();
                                     await saveBytes(
                                       'backup_consumo_${DateTime.now().millisecondsSinceEpoch}.json',
                                       utf8.encode(data),
@@ -304,6 +321,9 @@ class _SettingsPageState extends State<SettingsPage> {
                                         await File(file.path!).readAsBytes();
                                     await widget.state.db.restore(
                                       utf8.decode(bytes),
+                                      confirmUnauthenticated: () =>
+                                          confirmUnauthenticatedBackup(context),
+                                      source: 'arquivo manual',
                                     );
                                     await widget.state.appearance.load(
                                       force: true,

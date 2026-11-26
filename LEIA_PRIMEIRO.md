@@ -53,6 +53,7 @@ A leitura pela câmera e o OCR local estão disponíveis no Android; permita o a
 - A exportação administrativa reúne registros sincronizados por setor, ignorando os já reservados/exportados. Cozinha e Padaria exportam código e quantidade; Horti Fruti mantém os quatro campos. Sincronize todas as máquinas antes de exportar.
 - Para trocar de setor ou de loja, use **Sair ou trocar de setor** e um novo código autorizado. A saída exige sincronização concluída e backup local. Os dados antigos permanecem na nuvem e na cópia local; rascunhos ainda não lançados são descartados com confirmação. Não apague banco ou credenciais para contornar pendências.
 - Backups: até quatro cópias locais por vínculo (intervalo automático semanal) e duas na nuvem por aparelho; a nuvem é verificada no máximo a cada 30 minutos após sincronizar.
+- Backups novos usam autenticação v2 com chave no armazenamento seguro do aparelho. Um v2 só restaura no aparelho que possui a chave; a recuperação entre aparelhos com v2 ainda depende de uma exportação portátil protegida por senha, que está pendente. Preserve os backups antigos: v1 e arquivos sem envelope continuam legíveis, mas exigem confirmação explícita do administrador e a confirmação fica registrada na auditoria local. Se a chave v2 for perdida, o aplicativo recusa o arquivo em vez de aceitar conteúdo não autenticado.
 
 ## Estado da validação
 

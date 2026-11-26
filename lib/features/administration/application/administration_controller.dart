@@ -34,6 +34,7 @@ class AdministrationController {
         ),
       );
     }
+    await _includeLocalBackupAudit();
   }
 
   void _assign(String table, List<Json> rows) {
@@ -65,6 +66,33 @@ class AdministrationController {
       _assign(table, rows);
       await db.acceptRemote('admin_cache', {'id': table, 'rows': rows});
     }
+    await _includeLocalBackupAudit();
+  }
+
+  Future<void> _includeLocalBackupAudit() async {
+    final events = await db.records('backup_restore_audit');
+    final local = <Json>[];
+    for (final event in events) {
+      final eventAction = event['action']?.toString() ?? '';
+      final eventSector = event['sector']?.toString() ?? '';
+      if (action.isNotEmpty && eventAction != action) continue;
+      if (sector.isNotEmpty && eventSector != sector) continue;
+      local.add({
+        'id': 'local:${event['id']}',
+        'actor': 'Administrador local',
+        'device_id': event['device_id'] ?? 'Aparelho local',
+        'sector': eventSector,
+        'action': eventAction,
+        'occurred_at': event['occurred_at'] ?? '',
+        'detail': event['detail'] ?? const {},
+      });
+    }
+    audit = [...local, ...audit]
+      ..sort(
+        (a, b) => (b['occurred_at']?.toString() ?? '').compareTo(
+          a['occurred_at']?.toString() ?? '',
+        ),
+      );
   }
 
   Future<void> olderAudit() async {

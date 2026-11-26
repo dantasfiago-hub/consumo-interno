@@ -79,6 +79,7 @@ class CloudService implements ExportRepository {
     }
     return null;
   }
+
   CloudService(this.db, {http.Client? client, FlutterSecureStorage? storage})
     : client = client ?? http.Client(),
       storage = storage ?? const FlutterSecureStorage();
@@ -578,7 +579,8 @@ class CloudService implements ExportRepository {
       final lastFetch = DateTime.tryParse(
         await db.setting('last_batch_fetch') ?? '',
       );
-      final due = lastFetch == null ||
+      final due =
+          lastFetch == null ||
           DateTime.now().toUtc().difference(lastFetch) >=
               const Duration(minutes: 2);
       if (due) {
@@ -689,14 +691,17 @@ class CloudService implements ExportRepository {
       if (!elapsed.isNegative && elapsed < _cloudBackupInterval) return;
     }
     final snapshot = decodeObject(await db.backup())..remove('exported_at');
-    final bytes = zlib.encode(utf8.encode(jsonEncode(snapshot)));
-    final hash = sha256.convert(bytes).toString();
+    final content = jsonEncode(snapshot);
+    final dataHash = sha256.convert(utf8.encode(content)).toString();
     final now = DateTime.now().toUtc().toIso8601String();
-    if (await db.setting('cloud_backup_hash') == hash) {
+    if (await db.setting('cloud_backup_data_hash') == dataHash) {
       await db.setSetting('cloud_backup_error', '');
       await db.setSetting('cloud_backup_checked', now);
       return;
     }
+    final envelope = await db.authenticatedBackup(content: content);
+    final bytes = zlib.encode(utf8.encode(envelope));
+    final hash = sha256.convert(bytes).toString();
     if (bytes.length > 20 * 1024 * 1024) {
       throw const CloudException('Backup remoto acima de 20 MB comprimidos.');
     }
@@ -710,6 +715,7 @@ class CloudService implements ExportRepository {
       },
     );
     await db.setSetting('cloud_backup_hash', hash);
+    await db.setSetting('cloud_backup_data_hash', dataHash);
     await db.setSetting('cloud_backup_error', '');
     await db.setSetting('cloud_backup_checked', now);
     await db.setSetting(
@@ -718,7 +724,9 @@ class CloudService implements ExportRepository {
     );
   }
 
-  Future<void> restoreOwnCloudBackup() async {
+  Future<void> restoreOwnCloudBackup({
+    Future<bool> Function()? confirmUnauthenticated,
+  }) async {
     if (featuresVersion < 4 ||
         await db.hasRecords('product') ||
         await db.hasRecords('consumption') ||
@@ -737,7 +745,11 @@ class CloudService implements ExportRepository {
     if (sha256.convert(bytes).toString() != rows.first['hash']) {
       throw const CloudException('Backup remoto corrompido.');
     }
-    await db.restore(decodeCompressedBackup(bytes));
+    await db.restore(
+      decodeCompressedBackup(bytes),
+      confirmUnauthenticated: confirmUnauthenticated,
+      source: 'nuvem',
+    );
     await db.setSetting('entity_cursor', '0');
   }
 

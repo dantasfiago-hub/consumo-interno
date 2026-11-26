@@ -10,6 +10,8 @@ import 'package:consumo_interno/features/exports/domain/export.dart';
 import 'package:consumo_interno/infrastructure/cloud/cloud_service.dart';
 import 'package:consumo_interno/infrastructure/local/database.dart';
 
+import 'support/memory_backup_key_store.dart';
+
 class DeviceStorage extends FlutterSecureStorage {
   final values = <String, String>{};
   @override
@@ -55,8 +57,14 @@ void main() {
   test(
     'Dois dispositivos: exportação concorrente ao cancelamento offline, revisão e cache incremental',
     () async {
-      final phoneDb = LocalDatabase(NativeDatabase.memory());
-      final pcDb = LocalDatabase(NativeDatabase.memory());
+      final phoneDb = LocalDatabase(
+        NativeDatabase.memory(),
+        backupKeyStore: MemoryBackupKeyStore(),
+      );
+      final pcDb = LocalDatabase(
+        NativeDatabase.memory(),
+        backupKeyStore: MemoryBackupKeyStore(),
+      );
       final photo = base64Encode(utf8.encode('foto compartilhada'));
       final hash = sha256.convert(base64Decode(photo)).toString();
       final product = Product(

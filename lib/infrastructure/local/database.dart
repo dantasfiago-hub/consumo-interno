@@ -21,8 +21,13 @@ const uuid = Uuid();
 
 class LocalDatabase extends GeneratedDatabase {
   final DatabaseInstanceLock? _instanceLock;
-  LocalDatabase(super.executor, {DatabaseInstanceLock? instanceLock})
-    : _instanceLock = instanceLock;
+  final BackupKeyStore backupKeyStore;
+  LocalDatabase(
+    super.executor, {
+    DatabaseInstanceLock? instanceLock,
+    BackupKeyStore? backupKeyStore,
+  }) : _instanceLock = instanceLock,
+       backupKeyStore = backupKeyStore ?? const SecureBackupKeyStore();
   static Future<LocalDatabase> open() async {
     final dir = await getApplicationSupportDirectory();
     final file = File(p.join(dir.path, 'consumo.sqlite'));
@@ -724,13 +729,44 @@ class LocalDatabase extends GeneratedDatabase {
       'device': await setting('device'),
     }),
   );
-  Future<void> restore(String text) async {
-    final data = decodeObject(verifyBackupEnvelope(text));
+  Future<String> authenticatedBackup({String? content}) async {
+    final envelope = await createBackupEnvelope(
+      backup: content ?? await backup(),
+      binding: await setting('binding') ?? '',
+      store: await setting('store') ?? '',
+      device: await setting('device') ?? '',
+      createdAt: DateTime.now().toUtc(),
+      keyStore: backupKeyStore,
+      expectedKeyId: await setting('backup_hmac_key_id'),
+    );
+    final keyId =
+        (jsonDecode(envelope) as Map<String, dynamic>)['key_id'] as String;
+    await setSetting('backup_hmac_key_id', keyId);
+    return envelope;
+  }
+
+  Future<void> restore(
+    String text, {
+    Future<bool> Function()? confirmUnauthenticated,
+    String source = 'arquivo',
+  }) async {
+    final verification = await verifyBackupEnvelope(
+      text,
+      keyStore: backupKeyStore,
+    );
+    final data = decodeObject(verification.content);
     if (data['format'] != 1 ||
         data['products'] is! List ||
         data['consumptions'] is! List ||
         data['outbox'] is! List) {
       throw const FormatException('Backup inválido.');
+    }
+    if (verification.authenticated &&
+        (verification.metadata['binding'] != (data['binding'] ?? '') ||
+            verification.metadata['device'] != (data['device'] ?? ''))) {
+      throw const FormatException(
+        'Os metadados autenticados não correspondem ao conteúdo do backup.',
+      );
     }
     // Force model decoding before any mutation. Restore is allowed only into an empty database.
     final products = (data['products'] as List)
@@ -756,6 +792,14 @@ class LocalDatabase extends GeneratedDatabase {
         decodeObject(preferences['export_profile'] as String),
       ).validate();
     }
+    if (!verification.authenticated) {
+      if (confirmUnauthenticated == null) {
+        throw const BackupConfirmationRequiredException();
+      }
+      if (!await confirmUnauthenticated()) {
+        throw const BackupRestoreCancelledException();
+      }
+    }
     for (final receipt in data['export_receipts'] ?? []) {
       if (receipt['id'] is! String ||
           receipt['batch_id'] is! String ||
@@ -771,6 +815,12 @@ class LocalDatabase extends GeneratedDatabase {
       final currentBinding = await setting('binding');
       if (currentBinding != null && currentBinding != data['binding']) {
         throw StateError('O backup pertence a outra conta ou loja.');
+      }
+      final currentStore = await setting('store');
+      if (verification.authenticated &&
+          currentStore != null &&
+          currentStore != verification.metadata['store']) {
+        throw StateError('O backup pertence a outra loja.');
       }
       if ((await records('product')).isNotEmpty ||
           (await records('consumption')).isNotEmpty ||
@@ -854,6 +904,27 @@ class LocalDatabase extends GeneratedDatabase {
       await removeSetting('backup_last');
       await removeSetting('backup_last_scope');
       // New device ID: restored installation is a distinct device. Operation IDs remain unchanged.
+      final restoredAt = DateTime.now().toUtc().toIso8601String();
+      await setSetting(
+        'backup_restore_last_authentication',
+        verification.authenticated ? 'authenticated' : 'unauthenticated',
+      );
+      await setSetting('backup_restore_last_at', restoredAt);
+      await setSetting('backup_restore_last_source', source);
+      if (!verification.authenticated) {
+        await _put('backup_restore_audit', {
+          'id': uuid.v4(),
+          'action': 'backup_restore_legacy_confirmed',
+          'occurred_at': restoredAt,
+          'sector': await setting('sector') ?? '',
+          'device_id': await setting('device') ?? '',
+          'detail': {
+            'envelope_version': verification.envelopeVersion,
+            'source': source,
+            'administrator_confirmed': true,
+          },
+        });
+      }
     });
   }
 }

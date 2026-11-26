@@ -66,18 +66,14 @@ class BackupController {
         return;
       }
       await root.create(recursive: true);
-      final text = await db.backup();
-      final envelope = jsonEncode({
-        'envelope_version': 1,
-        'sha256': sha256.convert(utf8.encode(text)).toString(),
-        'backup': text,
-      });
+      final envelope = await db.authenticatedBackup();
       var stamp = started.microsecondsSinceEpoch;
       // Keep names monotonic even after the system clock moves backwards.
       await for (final file in root.list()) {
         if (file is! File) continue;
-        final match = RegExp(r'^consumo_([0-9]+)\.json(?:\.tmp)?$')
-            .firstMatch(p.basename(file.path));
+        final match = RegExp(
+          r'^consumo_([0-9]+)\.json(?:\.tmp)?$',
+        ).firstMatch(p.basename(file.path));
         final existing = match == null ? null : int.tryParse(match.group(1)!);
         if (existing != null && existing >= stamp) stamp = existing + 1;
       }
@@ -114,5 +110,13 @@ class BackupController {
     }
   }
 
-  static String verify(String envelope) => verifyBackupEnvelope(envelope);
+  Future<String> export() => db.authenticatedBackup();
+
+  static Future<BackupVerification> verify(
+    String envelope, {
+    BackupKeyStore? keyStore,
+  }) => verifyBackupEnvelope(
+    envelope,
+    keyStore: keyStore ?? const SecureBackupKeyStore(),
+  );
 }

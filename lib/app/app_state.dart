@@ -171,7 +171,17 @@ class AppState extends ChangeNotifier {
     String store,
     String activationCode, {
     Future<String?> Function()? restoreBackup,
+    Future<bool> Function()? confirmUnauthenticatedBackup,
   }) => _onlineAction(() async {
+    Future<bool> confirmLegacyBackup() async {
+      if (cloud.role != 'admin') {
+        throw StateError(
+          'Somente administradores podem confirmar backups não autenticados.',
+        );
+      }
+      return confirmUnauthenticatedBackup?.call() ?? false;
+    }
+
     final changing = await db.setting('device_setup_mode') == '1';
     if (changing) {
       if ((await db.pending()).isNotEmpty ||
@@ -199,9 +209,19 @@ class AppState extends ChangeNotifier {
         throw StateError('Somente administradores restauram backups.');
       }
       final backup = await restoreBackup();
-      if (backup != null) await db.restore(backup);
+      if (backup != null) {
+        await db.restore(
+          backup,
+          confirmUnauthenticated: confirmLegacyBackup,
+          source: 'arquivo de primeiro acesso',
+        );
+      }
     }
-    if (restoreBackup == null) await cloud.restoreOwnCloudBackup();
+    if (restoreBackup == null) {
+      await cloud.restoreOwnCloudBackup(
+        confirmUnauthenticated: confirmLegacyBackup,
+      );
+    }
     await cloud.sync();
     await db.removeSetting('device_setup_mode');
     await db.setSetting('access_verified', '1');

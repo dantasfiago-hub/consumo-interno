@@ -6,16 +6,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:consumo_interno/features/backup/application/backup_controller.dart';
 import 'package:consumo_interno/infrastructure/local/database.dart';
 
+import 'support/memory_backup_key_store.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory directory;
   late LocalDatabase db;
   late DateTime now;
   late BackupController controller;
+  late MemoryBackupKeyStore keyStore;
 
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('backup-interval');
-    db = LocalDatabase(NativeDatabase.memory());
+    keyStore = MemoryBackupKeyStore();
+    db = LocalDatabase(NativeDatabase.memory(), backupKeyStore: keyStore);
     now = DateTime.utc(2026, 10, 14);
     controller = BackupController(
       db,
@@ -118,7 +122,7 @@ void main() {
     final saved = await db.backup();
     await controller.snapshot();
     await db.setSetting('favorites', '["changed"]');
-    await db.restore(saved);
+    await db.restore(saved, confirmUnauthenticated: () async => true);
     expect(await db.setting('backup_last'), isNull);
     await controller.snapshot();
     expect(await copies(), hasLength(2));
@@ -138,9 +142,11 @@ void main() {
       final files = await copies();
       files.sort((a, b) => a.path.compareTo(b.path));
       expect(files, hasLength(4));
-      final data = jsonDecode(
-        BackupController.verify(await files.last.readAsString()),
+      final verification = await BackupController.verify(
+        await files.last.readAsString(),
+        keyStore: keyStore,
       );
+      final data = jsonDecode(verification.content);
       expect(data['preferences']['favorites'], '["after-rollback"]');
     },
   );
@@ -169,7 +175,10 @@ void main() {
       expect(files, hasLength(4));
       expect(
         jsonDecode(
-          BackupController.verify(await files.last.readAsString()),
+          (await BackupController.verify(
+            await files.last.readAsString(),
+            keyStore: keyStore,
+          )).content,
         )['preferences']['favorites'],
         '["f5"]',
       );

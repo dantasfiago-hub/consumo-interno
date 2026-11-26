@@ -12,14 +12,23 @@ import 'package:consumo_interno/features/administration/presentation/administrat
 import 'package:consumo_interno/features/backup/application/backup_controller.dart';
 import 'package:consumo_interno/infrastructure/local/database.dart';
 
+import 'support/memory_backup_key_store.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
     'Backup automático retém 4 cópias e restaura com verificação de integridade',
     () async {
       final dir = await Directory.systemTemp.createTemp('backup14');
-      final db = LocalDatabase(NativeDatabase.memory()),
-          restored = LocalDatabase(NativeDatabase.memory());
+      final keyStore = MemoryBackupKeyStore();
+      final db = LocalDatabase(
+        NativeDatabase.memory(),
+        backupKeyStore: keyStore,
+      );
+      final restored = LocalDatabase(
+        NativeDatabase.memory(),
+        backupKeyStore: keyStore,
+      );
       final c = BackupController(db, directory: () async => dir);
       try {
         for (var i = 0; i < 16; i++) {
@@ -36,7 +45,8 @@ void main() {
         expect(await restored.setting('favorites'), '["f15"]');
         final tampered = jsonDecode(text)..['backup'] = '{}';
         expect(
-          () => BackupController.verify(jsonEncode(tampered)),
+          () =>
+              BackupController.verify(jsonEncode(tampered), keyStore: keyStore),
           throwsFormatException,
         );
         expect(c.error, isEmpty);
@@ -51,7 +61,11 @@ void main() {
     'Backups simultâneos são serializados e a cópia final contém a última alteração',
     () async {
       final dir = await Directory.systemTemp.createTemp('backup-concurrent');
-      final db = LocalDatabase(NativeDatabase.memory());
+      final keyStore = MemoryBackupKeyStore();
+      final db = LocalDatabase(
+        NativeDatabase.memory(),
+        backupKeyStore: keyStore,
+      );
       final c = BackupController(db, directory: () async => dir);
       try {
         await db.setSetting('favorites', '["a"]');
@@ -62,9 +76,11 @@ void main() {
           '${dir.path}/backups',
         ).list().cast<File>().toList();
         files.sort((a, b) => a.path.compareTo(b.path));
-        final data = jsonDecode(
-          BackupController.verify(await files.last.readAsString()),
+        final verified = await BackupController.verify(
+          await files.last.readAsString(),
+          keyStore: keyStore,
         );
+        final data = jsonDecode(verified.content);
         expect(data['preferences']['favorites'], '["b"]');
       } finally {
         await db.close();
@@ -90,8 +106,15 @@ void main() {
   test(
     'Fotos iguais usam um só registro e sobrevivem ao backup sem duplicar o catálogo',
     () async {
-      final db = LocalDatabase(NativeDatabase.memory()),
-          other = LocalDatabase(NativeDatabase.memory());
+      final keyStore = MemoryBackupKeyStore();
+      final db = LocalDatabase(
+        NativeDatabase.memory(),
+        backupKeyStore: keyStore,
+      );
+      final other = LocalDatabase(
+        NativeDatabase.memory(),
+        backupKeyStore: keyStore,
+      );
       final photo = base64Encode([1, 2, 3, 4]);
       try {
         for (var i = 0; i < 2; i++) {
@@ -111,7 +134,7 @@ void main() {
           (await db.records('product')).every((p) => p['photo'] == null),
           true,
         );
-        final text = await db.backup();
+        final text = await db.authenticatedBackup();
         await other.restore(text);
         expect((await other.products()).every((p) => p.photo == photo), true);
         expect((await other.records('image')).length, 1);
