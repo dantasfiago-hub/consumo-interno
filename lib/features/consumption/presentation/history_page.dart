@@ -8,7 +8,13 @@ import '../../../core/widgets/common.dart';
 class HistoryPage extends StatefulWidget {
   final AppState state;
   final bool active;
-  const HistoryPage({super.key, required this.state, this.active = true});
+  final ConsumptionPageLoader? loader;
+  const HistoryPage({
+    super.key,
+    required this.state,
+    this.active = true,
+    this.loader,
+  });
   @override
   State<HistoryPage> createState() => _HistoryPageState();
 }
@@ -16,11 +22,15 @@ class HistoryPage extends StatefulWidget {
 class _HistoryPageState extends State<HistoryPage> {
   String query = '';
   int visibleCount = 50;
+  int reloadGeneration = 0;
   @override
   Widget build(BuildContext context) => ConsumptionQueryBuilder(
     state: widget.state,
     active: widget.active,
     limit: query.isEmpty ? visibleCount + 1 : null,
+    cacheKey: query,
+    reloadKey: reloadGeneration,
+    loader: widget.loader,
     builder: (context, records, loading, error) =>
         _buildContent(context, records, loading, error),
   );
@@ -66,14 +76,22 @@ class _HistoryPageState extends State<HistoryPage> {
             height: loading ? 4 : 0,
             child: loading ? const LinearProgressIndicator() : null,
           ),
-          if (loadError != null)
-            Text('Falha ao consultar consumos: $loadError'),
+          if (loadError != null && records.isNotEmpty)
+            MaterialBanner(
+              content: Text(
+                'Não foi possível atualizar o histórico: ${friendlyError(loadError)}',
+              ),
+              leading: const Icon(Icons.warning_amber_outlined),
+              actions: [
+                TextButton(
+                  onPressed: _retry,
+                  child: const Text('Tentar novamente'),
+                ),
+              ],
+            ),
           Expanded(
             child: records.isEmpty
-                ? const EmptyState(
-                    'Nenhum lançamento',
-                    'Os consumos registrados aparecerão aqui.',
-                  )
+                ? _emptyOrStatus(loadError, loading)
                 : ListView.builder(
                     itemCount: records.length + (hasMore ? 1 : 0),
                     itemBuilder: (context, index) {
@@ -172,6 +190,51 @@ class _HistoryPageState extends State<HistoryPage> {
       ),
     );
   }
+
+  Widget _emptyOrStatus(Object? error, bool loading) {
+    if (loading) {
+      return const Center(
+        child: CircularProgressIndicator(
+          semanticsLabel: 'Carregando histórico de consumos',
+        ),
+      );
+    }
+    if (error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.cloud_off_outlined, size: 40),
+              const SizedBox(height: 12),
+              Text(
+                'Não foi possível consultar os consumos.',
+                style: Theme.of(context).textTheme.titleMedium,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Text(friendlyError(error), textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: _retry,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Tentar novamente'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return EmptyState(
+      query.isEmpty ? 'Nenhum lançamento' : 'Nenhum resultado para a busca',
+      query.isEmpty
+          ? 'Os consumos registrados aparecerão aqui.'
+          : 'Tente outro termo de busca.',
+    );
+  }
+
+  void _retry() => setState(() => reloadGeneration++);
 
   Future<void> _classify(BuildContext context, Consumption c) async {
     final selected = await showDialog<String>(

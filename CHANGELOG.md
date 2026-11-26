@@ -16,6 +16,7 @@ Correções propostas após revisão do repositório; ainda não compiladas nem 
   - Novos testes: `tests_backend/quantity_only_v13_test.mjs` (migração 013, antes e depois, e exportação) e testes Dart de validação e preço unitário; o teste de interface de Padaria foi ajustado (sem campo de valor, total 0).
 
 ### Correções
+- **Estados do histórico:** a primeira carga não aparece mais como lista vazia; falhas oferecem nova tentativa, resultados vazios distinguem busca sem correspondência e dados carregados permanecem visíveis se uma atualização falhar. O cache da página é mantido somente para a mesma consulta.
 - **Migração 012** idempotente (`add column if not exists`, `create index if not exists`): antes falhava em instalação nova porque o `schema.sql` já contém a coluna `revision`. Passo documentado em [LEIA_PRIMEIRO.md](LEIA_PRIMEIRO.md). Novo teste `tests_backend/fresh_install_v12_test.mjs` aplica `schema.sql` e todas as migrações em ordem e repete a 012.
 - **Backup na nuvem** avaliado no máximo a cada 30 minutos (`_cloudBackupInterval`), em vez de serializar o banco inteiro a cada sincronização.
 - **Fila de envio:** a rejeição permanente (erro 4xx, exceto 401, 408 e 429) de um consumo bloqueia só as operações da mesma entidade; os demais consumos continuam. Falhas de rede, 401, 408, 429, 5xx e operações de produto continuam interrompendo a fila. Nada é descartado.
