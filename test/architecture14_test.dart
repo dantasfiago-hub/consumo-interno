@@ -164,7 +164,15 @@ void main() {
         try {
           await tester.pumpWidget(ConsumptionApp(state: s));
           await tester.pumpAndSettle();
-          await tester.tap(find.text(width > 900 ? 'Administração' : 'Admin'));
+          if (width > 900) {
+            await tester.tap(find.text('Administração'));
+          } else {
+            await tester.tap(find.text('Mais'));
+            await tester.pumpAndSettle();
+            await tester.tap(
+              find.widgetWithText(ListTile, 'Administração').first,
+            );
+          }
           await tester.pumpAndSettle();
           for (final label in [
             'Aparelhos',

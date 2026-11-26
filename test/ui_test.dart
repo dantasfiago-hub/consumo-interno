@@ -251,9 +251,15 @@ void main() {
                 ? 'windows-relatorios.png'
                 : 'android-relatorios.png',
           );
-          await tester.tap(
-            find.text(size.width > 900 ? 'Exportações' : 'Exportar'),
-          );
+          if (size.width > 900) {
+            await tester.tap(find.text('Exportações'));
+          } else {
+            await tester.tap(find.text('Mais'));
+            await tester.pumpAndSettle();
+            await tester.tap(
+              find.widgetWithText(ListTile, 'Exportações').first,
+            );
+          }
           await tester.pumpAndSettle();
           await tester.tap(find.byKey(const ValueKey('export-sector')));
           await tester.pumpAndSettle();
@@ -273,9 +279,15 @@ void main() {
                 ? 'windows-exportacoes.png'
                 : 'android-exportacoes.png',
           );
-          await tester.tap(
-            find.text(size.width > 900 ? 'Configurações' : 'Ajustes'),
-          );
+          if (size.width > 900) {
+            await tester.tap(find.text('Configurações'));
+          } else {
+            await tester.tap(find.text('Mais'));
+            await tester.pumpAndSettle();
+            await tester.tap(
+              find.widgetWithText(ListTile, 'Configurações').first,
+            );
+          }
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
           expect(find.text('Perfil de exportação VR Master'), findsOneWidget);

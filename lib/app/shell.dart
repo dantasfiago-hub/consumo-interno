@@ -13,6 +13,46 @@ import '../features/consumption/presentation/history_page.dart';
 import '../features/reports/presentation/reports_page.dart';
 import '../features/settings/presentation/settings_page.dart';
 
+enum _ShellDestination {
+  products,
+  entry,
+  history,
+  reports,
+  exports,
+  settings,
+  administration,
+}
+
+typedef _ShellPageBuilder = Widget Function(AppState state, bool active);
+
+Widget _productsPage(AppState state, bool _) => ProductsPage(state: state);
+Widget _entryPage(AppState state, bool _) => EntryPage(state: state);
+Widget _historyPage(AppState state, bool active) =>
+    HistoryPage(state: state, active: active);
+Widget _reportsPage(AppState state, bool active) =>
+    ReportsPage(state: state, active: active);
+Widget _exportsPage(AppState state, bool active) =>
+    ExportsPage(state: state, active: active);
+Widget _settingsPage(AppState state, bool _) => SettingsPage(state: state);
+Widget _administrationPage(AppState state, bool _) =>
+    AdministrationPage(state: state);
+
+class _ShellDestinationSpec {
+  final _ShellDestination destination;
+  final String label;
+  final String compactLabel;
+  final IconData icon;
+  final _ShellPageBuilder page;
+
+  const _ShellDestinationSpec({
+    required this.destination,
+    required this.label,
+    required this.compactLabel,
+    required this.icon,
+    required this.page,
+  });
+}
+
 class Shell extends StatefulWidget {
   final AppState state;
   const Shell({super.key, required this.state});
@@ -21,24 +61,79 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> with WidgetsBindingObserver {
-  int selected = 0;
-  static const labels = [
-    'Produtos',
-    'Lançar consumo',
-    'Histórico',
-    'Relatórios',
-    'Exportações',
-    'Configurações',
-    'Administração',
+  _ShellDestination selected = _ShellDestination.products;
+  static const adminDestinations = [
+    _ShellDestinationSpec(
+      destination: _ShellDestination.products,
+      label: 'Produtos',
+      compactLabel: 'Produtos',
+      icon: Icons.inventory_2_outlined,
+      page: _productsPage,
+    ),
+    _ShellDestinationSpec(
+      destination: _ShellDestination.entry,
+      label: 'Lançar consumo',
+      compactLabel: 'Lançar',
+      icon: Icons.add_circle_outline,
+      page: _entryPage,
+    ),
+    _ShellDestinationSpec(
+      destination: _ShellDestination.history,
+      label: 'Histórico',
+      compactLabel: 'Histórico',
+      icon: Icons.receipt_long_outlined,
+      page: _historyPage,
+    ),
+    _ShellDestinationSpec(
+      destination: _ShellDestination.reports,
+      label: 'Relatórios',
+      compactLabel: 'Relatórios',
+      icon: Icons.bar_chart_outlined,
+      page: _reportsPage,
+    ),
+    _ShellDestinationSpec(
+      destination: _ShellDestination.exports,
+      label: 'Exportações',
+      compactLabel: 'Exportar',
+      icon: Icons.file_upload_outlined,
+      page: _exportsPage,
+    ),
+    _ShellDestinationSpec(
+      destination: _ShellDestination.settings,
+      label: 'Configurações',
+      compactLabel: 'Ajustes',
+      icon: Icons.settings_outlined,
+      page: _settingsPage,
+    ),
+    _ShellDestinationSpec(
+      destination: _ShellDestination.administration,
+      label: 'Administração',
+      compactLabel: 'Admin',
+      icon: Icons.admin_panel_settings_outlined,
+      page: _administrationPage,
+    ),
   ];
-  static const icons = [
-    Icons.inventory_2_outlined,
-    Icons.add_circle_outline,
-    Icons.receipt_long_outlined,
-    Icons.bar_chart_outlined,
-    Icons.file_upload_outlined,
-    Icons.settings_outlined,
-    Icons.admin_panel_settings_outlined,
+  static const sectorDestinations = [
+    _ShellDestinationSpec(
+      destination: _ShellDestination.entry,
+      label: 'Lançar consumo',
+      compactLabel: 'Lançar',
+      icon: Icons.add_circle_outline,
+      page: _entryPage,
+    ),
+    _ShellDestinationSpec(
+      destination: _ShellDestination.history,
+      label: 'Cancelar consumo',
+      compactLabel: 'Cancelar',
+      icon: Icons.cancel_outlined,
+      page: _historyPage,
+    ),
+  ];
+  static const compactAdminDestinations = [
+    _ShellDestination.entry,
+    _ShellDestination.history,
+    _ShellDestination.reports,
+    _ShellDestination.products,
   ];
   @override
   void initState() {
@@ -101,14 +196,34 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       if (s.adminProtected && !s.adminGuard.unlocked) {
         return AdminUnlockPage(state: s);
       }
-      final labels = s.canManage
-          ? _ShellState.labels
-          : ['Lançar consumo', 'Cancelar consumo'];
-      final icons = s.canManage
-          ? _ShellState.icons
-          : [Icons.add_circle_outline, Icons.cancel_outlined];
-      if (selected >= labels.length) selected = 0;
+      final destinations = s.canManage ? adminDestinations : sectorDestinations;
+      if (!destinations.any((item) => item.destination == selected)) {
+        selected = destinations.first.destination;
+      }
+      final selectedIndex = destinations.indexWhere(
+        (item) => item.destination == selected,
+      );
       final wide = MediaQuery.sizeOf(context).width >= 900;
+      final compactDestinations = s.canManage
+          ? compactAdminDestinations
+                .map(
+                  (destination) => adminDestinations.firstWhere(
+                    (item) => item.destination == destination,
+                  ),
+                )
+                .toList()
+          : sectorDestinations;
+      final moreDestinations = s.canManage
+          ? adminDestinations
+                .where(
+                  (item) =>
+                      !compactAdminDestinations.contains(item.destination),
+                )
+                .toList()
+          : const <_ShellDestinationSpec>[];
+      final compactSelectedIndex = compactDestinations.indexWhere(
+        (item) => item.destination == selected,
+      );
       return Scaffold(
         appBar: AppBar(
           title: Row(
@@ -243,7 +358,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                 actions: [
                   TextButton(
                     onPressed: s.canManage
-                        ? () => setState(() => selected = 5)
+                        ? () => setState(
+                            () => selected = _ShellDestination.settings,
+                          )
                         : () => s.sync(),
                     child: Text(
                       s.canManage ? 'Ver pendências' : 'Tentar sincronizar',
@@ -262,7 +379,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                         child: Column(
                           children: [
                             const SizedBox(height: 20),
-                            for (var i = 0; i < labels.length; i++)
+                            for (final item in destinations)
                               Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
@@ -272,13 +389,15 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(10),
                                   ),
-                                  selected: selected == i,
+                                  selected: selected == item.destination,
                                   selectedTileColor: Theme.of(
                                     context,
                                   ).colorScheme.primaryContainer,
-                                  leading: Icon(icons[i]),
-                                  title: Text(labels[i]),
-                                  onTap: () => setState(() => selected = i),
+                                  leading: Icon(item.icon),
+                                  title: Text(item.label),
+                                  onTap: () => setState(
+                                    () => selected = item.destination,
+                                  ),
                                 ),
                               ),
                             const Spacer(),
@@ -299,21 +418,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                     ),
                   Expanded(
                     child: IndexedStack(
-                      index: selected,
-                      children: s.canManage
-                          ? [
-                              ProductsPage(state: s),
-                              EntryPage(state: s),
-                              HistoryPage(state: s, active: selected == 2),
-                              ReportsPage(state: s, active: selected == 3),
-                              ExportsPage(state: s, active: selected == 4),
-                              SettingsPage(state: s),
-                              AdministrationPage(state: s),
-                            ]
-                          : [
-                              EntryPage(state: s),
-                              HistoryPage(state: s, active: selected == 1),
-                            ],
+                      index: selectedIndex,
+                      children: [
+                        for (final item in destinations)
+                          item.page(s, selected == item.destination),
+                      ],
                     ),
                   ),
                 ],
@@ -324,29 +433,75 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         bottomNavigationBar: wide
             ? null
             : NavigationBar(
-                labelBehavior:
-                    NavigationDestinationLabelBehavior.onlyShowSelected,
-                selectedIndex: selected,
-                onDestinationSelected: (i) => setState(() => selected = i),
+                labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+                selectedIndex: compactSelectedIndex < 0
+                    ? compactDestinations.length
+                    : compactSelectedIndex,
+                onDestinationSelected: (index) {
+                  if (index == compactDestinations.length) {
+                    _showMore(context, moreDestinations);
+                  } else {
+                    setState(
+                      () => selected = compactDestinations[index].destination,
+                    );
+                  }
+                },
                 destinations: [
-                  for (var i = 0; i < labels.length; i++)
+                  for (final item in compactDestinations)
                     NavigationDestination(
-                      icon: Icon(icons[i]),
-                      label: (s.canManage
-                          ? [
-                              'Produtos',
-                              'Lançar',
-                              'Histórico',
-                              'Relatórios',
-                              'Exportar',
-                              'Ajustes',
-                              'Admin',
-                            ]
-                          : ['Lançar', 'Cancelar'])[i],
+                      icon: Icon(item.icon),
+                      label: item.compactLabel,
+                      tooltip: item.label,
+                    ),
+                  if (s.canManage)
+                    const NavigationDestination(
+                      icon: Icon(Icons.more_horiz),
+                      label: 'Mais',
+                      tooltip: 'Mais opções',
                     ),
                 ],
               ),
       );
     },
   );
+
+  Future<void> _showMore(
+    BuildContext context,
+    List<_ShellDestinationSpec> destinations,
+  ) async {
+    final destination = await showModalBottomSheet<_ShellDestination>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Mais opções',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+            for (final item in destinations)
+              Tooltip(
+                message: item.label,
+                child: ListTile(
+                  selected: selected == item.destination,
+                  leading: Icon(item.icon),
+                  title: Text(item.label),
+                  onTap: () => Navigator.pop(context, item.destination),
+                ),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (destination != null && mounted) {
+      setState(() => selected = destination);
+    }
+  }
 }
