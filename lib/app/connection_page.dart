@@ -247,6 +247,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
                               : null,
                           confirmUnauthenticatedBackup: () =>
                               confirmUnauthenticatedBackup(context),
+                          confirmMissingCloudBackupKey: () =>
+                              confirmMissingCloudBackupKey(context),
                         );
                         if (mounted) {
                           password.clear();

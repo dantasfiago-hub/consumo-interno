@@ -22,3 +22,26 @@ Future<bool> confirmUnauthenticatedBackup(BuildContext context) async =>
       ),
     ) ??
     false;
+
+Future<bool> confirmMissingCloudBackupKey(BuildContext context) async =>
+    await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Backup cifrado indisponível'),
+        content: const Text(
+          'Este aparelho não possui a chave necessária para abrir o backup cifrado da nuvem. A ativação pode continuar sincronizando dados já enviados ao servidor, mas os dados existentes apenas no backup não serão restaurados.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Pular backup e sincronizar'),
+          ),
+        ],
+      ),
+    ) ??
+    false;

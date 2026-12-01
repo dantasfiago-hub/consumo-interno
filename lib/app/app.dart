@@ -20,6 +20,38 @@ class ConsumptionApp extends StatelessWidget {
       darkTheme: AppTheme.dark,
       themeMode: state.appearance.mode,
       home: Shell(state: state),
+      builder: (context, child) {
+        final warning = state.db.encryptionMigrationWarning;
+        return Column(
+          children: [
+            if (warning != null)
+              MaterialBanner(
+                content: const Text(
+                  'O banco local está sendo usado sem criptografia.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (context) => AlertDialog(
+                        title: const Text('Criptografia do banco'),
+                        content: Text(warning),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: const Text('Fechar'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    child: const Text('Detalhes'),
+                  ),
+                ],
+              ),
+            Expanded(child: child ?? const SizedBox.shrink()),
+          ],
+        );
+      },
     ),
   );
 }

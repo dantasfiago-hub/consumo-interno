@@ -12,7 +12,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'Envelope v2 autenticado é restaurado no aparelho que possui a chave',
+    'Envelope AES-GCM v3 é restaurado no aparelho que possui a chave',
     () async {
       final keys = MemoryBackupKeyStore();
       final source = LocalDatabase(
@@ -26,6 +26,10 @@ void main() {
       try {
         await source.setSetting('favorites', '["produto"]');
         final envelope = await source.authenticatedBackup();
+        final decoded = jsonDecode(envelope) as Map<String, dynamic>;
+        expect(decoded['envelope_version'], 3);
+        expect(decoded, isNot(contains('backup')));
+        expect(decoded['ciphertext'], isNot(contains('favorites')));
 
         await restored.restore(envelope);
 
@@ -42,7 +46,7 @@ void main() {
     },
   );
 
-  test('Adulteração e hash recalculado não autenticam o conteúdo', () async {
+  test('Conteúdo cifrado e tag adulterados são recusados', () async {
     final keys = MemoryBackupKeyStore();
     final source = LocalDatabase(NativeDatabase.memory(), backupKeyStore: keys);
     final restored = LocalDatabase(
@@ -53,24 +57,64 @@ void main() {
       final envelope =
           jsonDecode(await source.authenticatedBackup())
               as Map<String, dynamic>;
-      final content =
-          jsonDecode(envelope['backup'] as String) as Map<String, dynamic>;
-      content['preferences']['favorites'] = '["adulterado"]';
-      final changedContent = jsonEncode(content);
-      envelope['backup'] = changedContent;
+      final ciphertext = envelope['ciphertext'] as String;
+      envelope['ciphertext'] =
+          '${ciphertext[0] == 'A' ? 'B' : 'A'}${ciphertext.substring(1)}';
       await expectLater(
         restored.restore(jsonEncode(envelope)),
         throwsFormatException,
       );
 
-      envelope['sha256'] = sha256
-          .convert(utf8.encode(changedContent))
-          .toString();
+      final valid =
+          jsonDecode(await source.authenticatedBackup())
+              as Map<String, dynamic>;
+      valid['tag'] = base64Encode(List<int>.filled(16, 0));
       await expectLater(
-        restored.restore(jsonEncode(envelope)),
+        restored.restore(jsonEncode(valid)),
         throwsFormatException,
       );
       expect(await restored.setting('favorites'), isNull);
+    } finally {
+      await source.close();
+      await restored.close();
+    }
+  });
+
+  test('Envelope HMAC v2 legado continua legível', () async {
+    final keys = MemoryBackupKeyStore();
+    final source = LocalDatabase(NativeDatabase.memory(), backupKeyStore: keys);
+    final restored = LocalDatabase(
+      NativeDatabase.memory(),
+      backupKeyStore: keys,
+    );
+    try {
+      await source.setSetting('favorites', '["legado"]');
+      final key = List<int>.generate(32, (index) => index);
+      final keyId = sha256.convert(key).toString().substring(0, 16);
+      await keys.write('hmac_$keyId', base64Encode(key));
+      final fields = {
+        'envelope_version': 2,
+        'key_id': keyId,
+        'binding': '',
+        'store': '',
+        'device': '',
+        'created_at': DateTime.utc(2026).toIso8601String(),
+        'app_version': backupAppVersion,
+        'backup': await source.backup(),
+      };
+      final hmac = Hmac(
+        sha256,
+        key,
+      ).convert(utf8.encode(jsonEncode(fields))).toString();
+      final verification = await verifyBackupEnvelope(
+        jsonEncode({...fields, 'hmac_sha256': hmac}),
+        keyStore: keys,
+      );
+      expect(verification.envelopeVersion, 2);
+      expect(verification.authenticated, isTrue);
+
+      await restored.restore(jsonEncode({...fields, 'hmac_sha256': hmac}));
+      expect(await restored.setting('favorites'), '["legado"]');
     } finally {
       await source.close();
       await restored.close();
@@ -147,7 +191,7 @@ void main() {
     },
   );
 
-  test('Chave ausente ou substituída recusa envelope v2', () async {
+  test('Chave ausente ou substituída recusa envelope v3', () async {
     final keys = MemoryBackupKeyStore();
     final source = LocalDatabase(NativeDatabase.memory(), backupKeyStore: keys);
     final missingKeyStore = MemoryBackupKeyStore();
@@ -162,8 +206,8 @@ void main() {
         throwsA(isA<BackupKeyUnavailableException>()),
       );
 
-      final keyId = (await keys.read('hmac_current'))!;
-      await keys.write('hmac_$keyId', base64Encode(List<int>.filled(32, 7)));
+      final keyId = (await keys.read('aes_current'))!;
+      await keys.write('aes_$keyId', base64Encode(List<int>.filled(32, 7)));
       await expectLater(
         verifyBackupEnvelope(envelope, keyStore: keys),
         throwsA(isA<BackupKeyUnavailableException>()),
@@ -180,7 +224,7 @@ void main() {
   });
 
   test(
-    'Ordem dos campos não altera HMAC e campos extras são recusados',
+    'Ordem dos campos não altera AES-GCM e campos extras são recusados',
     () async {
       final keys = MemoryBackupKeyStore();
       final source = LocalDatabase(

@@ -132,6 +132,8 @@ class _SettingsPageState extends State<SettingsPage> {
                                       password.text,
                                       confirmUnauthenticatedBackup: () =>
                                           confirmUnauthenticatedBackup(context),
+                                      confirmMissingCloudBackupKey: () =>
+                                          confirmMissingCloudBackupKey(context),
                                     );
                                     if (mounted) password.clear();
                                   }, 'Aparelho ativado e sincronizado.'),

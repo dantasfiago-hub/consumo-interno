@@ -6,7 +6,8 @@ import 'package:drift/drift.dart';
 import '../lib/infrastructure/local/sqlite_connection.dart';
 
 class _TestDatabase extends GeneratedDatabase {
-  _TestDatabase(File file) : super(openLocalSqlite(file));
+  _TestDatabase(File file)
+    : super(openLocalSqlite(file, encryptionKey: 'contention-test-key'));
   @override
   int get schemaVersion => 1;
   @override
@@ -131,7 +132,6 @@ Future<void> main() async {
     await second.close();
     await first.close();
     await directory.delete(recursive: true);
-    driftRuntimeOptions.dontWarnAboutMultipleDatabases =
-        previousWarningSetting;
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = previousWarningSetting;
   }
 }

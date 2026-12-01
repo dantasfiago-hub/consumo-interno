@@ -43,7 +43,7 @@ void main() {
         final text = await files.last.readAsString();
         await restored.restore(text);
         expect(await restored.setting('favorites'), '["f15"]');
-        final tampered = jsonDecode(text)..['backup'] = '{}';
+        final tampered = jsonDecode(text)..['ciphertext'] = 'e30=';
         expect(
           () =>
               BackupController.verify(jsonEncode(tampered), keyStore: keyStore),

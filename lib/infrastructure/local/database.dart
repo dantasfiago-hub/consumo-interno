@@ -4,8 +4,10 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 
 import '../../core/backup/backup_envelope.dart';
+import 'database_encryption.dart';
 
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'database_instance_lock.dart';
 import 'sqlite_connection.dart';
 import 'package:path/path.dart' as p;
@@ -22,30 +24,69 @@ const uuid = Uuid();
 class LocalDatabase extends GeneratedDatabase {
   final DatabaseInstanceLock? _instanceLock;
   final BackupKeyStore backupKeyStore;
+  String? encryptionMigrationWarning;
   LocalDatabase(
     super.executor, {
     DatabaseInstanceLock? instanceLock,
     BackupKeyStore? backupKeyStore,
+    this.encryptionMigrationWarning,
   }) : _instanceLock = instanceLock,
        backupKeyStore = backupKeyStore ?? const SecureBackupKeyStore();
-  static Future<LocalDatabase> open() async {
-    final dir = await getApplicationSupportDirectory();
-    final file = File(p.join(dir.path, 'consumo.sqlite'));
-    final lock = await DatabaseInstanceLock.acquire(File('${file.path}.lock'));
+  static Future<LocalDatabase> open({
+    Directory? supportDirectory,
+    DatabaseEncryptionKeyStore? encryptionKeyStore,
+    @visibleForTesting Future<void> Function()? beforeEncryptionSwap,
+  }) async {
+    final dir = supportDirectory ?? await getApplicationSupportDirectory();
+    final legacyFile = File(p.join(dir.path, 'consumo.sqlite'));
+    final encryptedFile = File(p.join(dir.path, 'consumo.sqlite.encrypted'));
+    final lockFile = File('${legacyFile.path}.lock');
+    final keyStore =
+        encryptionKeyStore ?? const SecureDatabaseEncryptionKeyStore();
+    DatabaseInstanceLock? lock = await DatabaseInstanceLock.acquire(lockFile);
     LocalDatabase? db;
+    var wasPlaintext = true;
+    var legacyExists = false;
     try {
-      db = LocalDatabase(openLocalSqlite(file), instanceLock: lock);
-      // Opening is lazy in Drift. Initialize before returning so failures release
-      // the process lock rather than preventing a subsequent startup.
+      legacyExists = await legacyFile.exists();
+      wasPlaintext = await isPlaintextDatabaseFile(legacyFile);
+      final key = await prepareEncryptedDatabase(
+        legacyFile,
+        encryptedFile,
+        keyStore: keyStore,
+        beforeSwap: beforeEncryptionSwap,
+      );
+      db = LocalDatabase(
+        openLocalSqlite(encryptedFile, encryptionKey: key),
+        instanceLock: lock,
+      );
+      lock = null;
+      await db.customSelect('SELECT 1').get();
+      try {
+        await finishDatabaseEncryption(legacyFile, encryptedFile);
+      } catch (error) {
+        db.encryptionMigrationWarning =
+            'O banco foi cifrado, mas a cópia sem criptografia ainda existe em ${legacyFile.path}: $error';
+      }
+      return db;
+    } catch (error) {
+      await db?.close();
+      db = null;
+      lock ??= await DatabaseInstanceLock.acquire(lockFile);
+      if (!wasPlaintext || !legacyExists) rethrow;
+      await rollbackDatabaseEncryption(legacyFile, encryptedFile);
+      if (!await isPlaintextDatabaseFile(legacyFile)) rethrow;
+      db = LocalDatabase(
+        openLegacyLocalSqlite(legacyFile),
+        instanceLock: lock,
+        encryptionMigrationWarning:
+            'Não foi possível cifrar o banco local. O aplicativo continua usando o banco original sem criptografia. Faça uma cópia de segurança e tente atualizar novamente. Detalhe: $error',
+      );
+      lock = null;
       await db.customSelect('SELECT 1').get();
       return db;
-    } catch (_) {
-      try {
-        await db?.close();
-      } finally {
-        await lock.release();
-      }
-      rethrow;
+    } finally {
+      await lock?.release();
     }
   }
 
@@ -737,11 +778,11 @@ class LocalDatabase extends GeneratedDatabase {
       device: await setting('device') ?? '',
       createdAt: DateTime.now().toUtc(),
       keyStore: backupKeyStore,
-      expectedKeyId: await setting('backup_hmac_key_id'),
+      expectedKeyId: await setting('backup_aes_key_id'),
     );
     final keyId =
         (jsonDecode(envelope) as Map<String, dynamic>)['key_id'] as String;
-    await setSetting('backup_hmac_key_id', keyId);
+    await setSetting('backup_aes_key_id', keyId);
     return envelope;
   }
 
@@ -909,6 +950,12 @@ class LocalDatabase extends GeneratedDatabase {
         'backup_restore_last_authentication',
         verification.authenticated ? 'authenticated' : 'unauthenticated',
       );
+      if (verification.envelopeVersion == 3) {
+        await setSetting(
+          'backup_aes_key_id',
+          verification.metadata['key_id'] as String,
+        );
+      }
       await setSetting('backup_restore_last_at', restoredAt);
       await setSetting('backup_restore_last_source', source);
       if (!verification.authenticated) {

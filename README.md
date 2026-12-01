@@ -34,7 +34,7 @@ Itens reservados/exportados não podem entrar em outro lote. O arquivo guarda by
 
 Fila e registro são gravados na mesma transação. UUIDs tornam reenvios idempotentes; versões detectam conflitos. O recebimento aplica páginas/cursor atomicamente. Revisões administrativas arquivam a tentativa original. Fotos usam SHA-256 e cache separado dos metadados. Permissões são verificadas no servidor e aplicadas também nos controladores locais.
 
-Backups locais mantêm 4 cópias por vínculo; remotos mantêm 2 por loja/conta/dispositivo. Restauração verifica integridade, vínculo e permissões. Em instalação vazia, há recuperação remota autorizada antes da sincronização.
+O banco SQLite e os backups novos são cifrados em repouso. As chaves são próprias por instalação e ficam no armazenamento seguro do sistema; a cifra não protege contra malware executado na mesma conta enquanto o app está aberto. Backups locais mantêm 4 cópias por vínculo; remotos mantêm 2 por loja/conta/dispositivo. Restauração verifica autenticidade, vínculo e permissões. Em instalação vazia, há recuperação remota autorizada antes da sincronização.
 
 ## Instalação e testes
 

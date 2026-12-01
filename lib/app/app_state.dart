@@ -13,6 +13,7 @@ import 'controllers/consumption_controller.dart';
 import 'controllers/synchronization_controller.dart';
 import '../features/backup/application/backup_controller.dart';
 import '../features/exports/application/export_controller.dart';
+import '../core/backup/backup_envelope.dart';
 
 import 'package:flutter/foundation.dart';
 
@@ -172,6 +173,7 @@ class AppState extends ChangeNotifier {
     String activationCode, {
     Future<String?> Function()? restoreBackup,
     Future<bool> Function()? confirmUnauthenticatedBackup,
+    Future<bool> Function()? confirmMissingCloudBackupKey,
   }) => _onlineAction(() async {
     Future<bool> confirmLegacyBackup() async {
       if (cloud.role != 'admin') {
@@ -218,9 +220,15 @@ class AppState extends ChangeNotifier {
       }
     }
     if (restoreBackup == null) {
-      await cloud.restoreOwnCloudBackup(
-        confirmUnauthenticated: confirmLegacyBackup,
-      );
+      try {
+        await cloud.restoreOwnCloudBackup(
+          confirmUnauthenticated: confirmLegacyBackup,
+        );
+      } on BackupKeyUnavailableException {
+        final skip =
+            await (confirmMissingCloudBackupKey?.call() ?? Future.value(false));
+        if (!skip) rethrow;
+      }
     }
     await cloud.sync();
     await db.removeSetting('device_setup_mode');
