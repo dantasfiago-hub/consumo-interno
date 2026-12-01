@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:consumo_interno/infrastructure/local/database.dart';
 import 'package:consumo_interno/infrastructure/local/sqlite_connection.dart';
@@ -14,12 +15,12 @@ void main() {
     () async {
       final dir = await Directory.systemTemp.createTemp('consumo_busy_');
       final file = File('${dir.path}/consumo.sqlite');
-      const key = 'test-database-key';
-      final old = LocalDatabase(openLocalSqlite(file, encryptionKey: key));
+      // Simulates an existing installation before enabling WAL.
+      final old = LocalDatabase(NativeDatabase(file));
       await old.setSetting('entity_cursor', '41');
       await old.setSetting('operator', 'Preservado');
       await old.close();
-      final db = LocalDatabase(openLocalSqlite(file, encryptionKey: key));
+      final db = LocalDatabase(openLocalSqlite(file));
       try {
         expect(
           (await db.customSelect('PRAGMA busy_timeout').getSingle()).read<int>(

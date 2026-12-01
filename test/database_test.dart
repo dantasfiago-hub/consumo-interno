@@ -303,16 +303,13 @@ void main() {
       final backup = await db.backup();
       final other = LocalDatabase(NativeDatabase.memory());
       try {
-        await other.restore(backup, confirmUnauthenticated: () async => true);
+        await other.restore(backup);
         expect((await other.consumptions()).single.totalCents, 1350);
         expect(
           (await other.pending()).map((o) => o['op_id']).toList(),
           (await db.pending()).map((o) => o['op_id']).toList(),
         );
-        await expectLater(
-          other.restore(backup, confirmUnauthenticated: () async => true),
-          throwsStateError,
-        );
+        await expectLater(other.restore(backup), throwsStateError);
         expect(jsonDecode(backup)['format'], 1);
       } finally {
         await other.close();

@@ -12,18 +12,24 @@ import 'package:flutter/services.dart';
 import '../core/activation/activation_config.dart';
 import '../core/activation/qr_image_decoder.dart';
 import '../core/access/sectors.dart';
-import '../core/backup/backup_confirmation.dart';
 import '../features/activation/presentation/activation_qr_page.dart';
 
 /// First provisioning only. No local administrator fallback is offered.
 class ConnectionPage extends StatefulWidget {
   final AppState state;
-  const ConnectionPage({super.key, required this.state});
+  final ConnectionConfig? embeddedConnection;
+  const ConnectionPage({
+    super.key,
+    required this.state,
+    this.embeddedConnection,
+  });
   @override
   State<ConnectionPage> createState() => _ConnectionPageState();
 }
 
 class _ConnectionPageState extends State<ConnectionPage> {
+  ConnectionConfig? get embeddedConnection =>
+      widget.embeddedConnection ?? ConnectionDefaults.configuredConnection;
   final url = TextEditingController(),
       key = TextEditingController(),
       store = TextEditingController(),
@@ -41,9 +47,13 @@ class _ConnectionPageState extends State<ConnectionPage> {
       ['cloud_url', 'cloud_key', 'store'].map(widget.state.db.setting),
     );
     if (!mounted) return;
-    url.text = values[0] ?? ConnectionDefaults.url;
-    key.text = values[1] ?? ConnectionDefaults.publicKey;
-    store.text = values[2] ?? ConnectionDefaults.store;
+    url.text = values[0] ?? embeddedConnection?.url ?? ConnectionDefaults.url;
+    key.text =
+        values[1] ??
+        embeddedConnection?.publicKey ??
+        ConnectionDefaults.publicKey;
+    store.text =
+        values[2] ?? embeddedConnection?.store ?? ConnectionDefaults.store;
     setState(() {});
   }
 
@@ -55,7 +65,13 @@ class _ConnectionPageState extends State<ConnectionPage> {
     try {
       final raw = await read();
       if (raw == null || !mounted) return;
-      final data = ActivationConfig.decode(raw);
+      final text = raw.trim();
+      final code = ActivationConfig.codeFromText(text);
+      if (code != null) {
+        password.text = code;
+        return;
+      }
+      final data = ActivationConfig.decode(text);
       final yes = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -76,9 +92,11 @@ class _ConnectionPageState extends State<ConnectionPage> {
         ),
       );
       if (yes == true && mounted) {
-        url.text = data.connection.url;
-        key.text = data.connection.publicKey;
-        store.text = data.connection.store;
+        if (embeddedConnection == null) {
+          url.text = data.connection.url;
+          key.text = data.connection.publicKey;
+          store.text = data.connection.store;
+        }
         password.text = data.code;
       }
     } catch (e) {
@@ -126,8 +144,15 @@ class _ConnectionPageState extends State<ConnectionPage> {
           shrinkWrap: true,
           children: [
             const Text(
-              'Leia o QR Code ou informe o código fornecido pelo administrador. A conexão padrão pode ser alterada abaixo. O setor é autorizado pelo código. A ativação exige internet; os lançamentos funcionam offline.',
+              'Use o QR Code ou cole o código de ativação fornecido pelo administrador. O setor é autorizado pelo código. A ativação exige internet; os lançamentos funcionam offline.',
             ),
+            if (embeddedConnection == null)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  'Se recebeu somente o código, informe a conexão em Avançado.',
+                ),
+              ),
             if (widget.state.verified)
               const Padding(
                 padding: EdgeInsets.only(top: 12),
@@ -166,32 +191,36 @@ class _ConnectionPageState extends State<ConnectionPage> {
                             Clipboard.kTextPlain,
                           ))?.text,
                         ),
-                  child: const Text('Colar ativação'),
+                  child: const Text('Colar código/QR'),
                 ),
               ],
             ),
-            ExpansionTile(
-              title: const Text('Configuração inicial da loja'),
-              children: [
-                TextField(
-                  controller: url,
-                  decoration: const InputDecoration(
-                    labelText: 'URL do projeto',
+            if (embeddedConnection == null)
+              ExpansionTile(
+                title: const Text('Avançado — configuração manual'),
+                children: [
+                  TextField(
+                    controller: url,
+                    decoration: const InputDecoration(
+                      labelText: 'URL do projeto',
+                    ),
                   ),
-                ),
-                TextField(
-                  controller: key,
-                  decoration: const InputDecoration(labelText: 'Chave pública'),
-                ),
-                TextField(
-                  controller: store,
-                  decoration: const InputDecoration(
-                    labelText: 'ID da loja (UUID)',
+                  TextField(
+                    controller: key,
+                    decoration: const InputDecoration(
+                      labelText: 'Chave pública',
+                    ),
                   ),
-                ),
-              ],
-            ),
+                  TextField(
+                    controller: store,
+                    decoration: const InputDecoration(
+                      labelText: 'ID da loja (UUID)',
+                    ),
+                  ),
+                ],
+              ),
             TextField(
+              key: const Key('activation-code'),
               controller: password,
               obscureText: true,
               decoration: const InputDecoration(
@@ -245,10 +274,6 @@ class _ConnectionPageState extends State<ConnectionPage> {
                                   );
                                 }
                               : null,
-                          confirmUnauthenticatedBackup: () =>
-                              confirmUnauthenticatedBackup(context),
-                          confirmMissingCloudBackupKey: () =>
-                              confirmMissingCloudBackupKey(context),
                         );
                         if (mounted) {
                           password.clear();

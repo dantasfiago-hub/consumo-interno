@@ -1,11 +1,8 @@
 import 'dart:async';
 
-import 'package:crypto/crypto.dart';
-
-import '../core/access/admin_guard.dart';
-
 import 'dart:convert';
 
+import '../core/access/legacy_admin_password.dart';
 import '../features/administration/application/administration_controller.dart';
 import 'controllers/session_controller.dart';
 import 'controllers/catalog_controller.dart';
@@ -13,7 +10,6 @@ import 'controllers/consumption_controller.dart';
 import 'controllers/synchronization_controller.dart';
 import '../features/backup/application/backup_controller.dart';
 import '../features/exports/application/export_controller.dart';
-import '../core/backup/backup_envelope.dart';
 
 import 'package:flutter/foundation.dart';
 
@@ -36,8 +32,7 @@ class AppState extends ChangeNotifier {
   List<Json> pending = [];
   List<Json> batches = [];
   bool _disposed = false;
-  final adminGuard = AdminGuard();
-  bool adminProtected = false;
+  String? _clearedLegacyPasswordBinding;
   String operatorName = '', lastSync = '';
   bool cloudConfigured = false;
   late final admin = AdministrationController(db, cloud, session);
@@ -68,8 +63,7 @@ class AppState extends ChangeNotifier {
   String get role => session.role;
   String get sectorId => session.sectorId;
   bool get verified => session.verified;
-  bool get accessReady =>
-      session.accessReady && (!adminProtected || adminGuard.unlocked);
+  bool get accessReady => session.accessReady;
   bool get syncing => synchronization.syncing;
   String get syncError => synchronization.error;
   AppState(this.db)
@@ -81,8 +75,7 @@ class AppState extends ChangeNotifier {
         read: () => db.setting('export_profile'),
         write: (value) => db.setSetting('export_profile', value),
       );
-  bool get canManage =>
-      session.canManage && (!adminProtected || adminGuard.unlocked);
+  bool get canManage => session.canManage;
   bool canCancel(Consumption c) => accessReady && consumption.canCancel(c);
   Future<void> load() async {
     if (_disposed) return;
@@ -96,11 +89,14 @@ class AppState extends ChangeNotifier {
     );
     exportReceipts = await db.records('export_receipt');
     await session.load();
-    adminProtected =
-        session.role == 'admin' &&
-        (await db.setting('binding') != null ||
-            await db.setting('admin_password_required') == '1');
-    if (adminProtected) await adminGuard.load((await db.setting('binding'))!);
+    final binding = await db.setting('binding');
+    if (binding != null && binding != _clearedLegacyPasswordBinding) {
+      await removeLegacyAdminPassword(binding);
+      _clearedLegacyPasswordBinding = binding;
+    }
+    if (await db.setting('admin_password_required') != null) {
+      await db.removeSetting('admin_password_required');
+    }
     products = await catalog.load();
     consumptions = await consumption.load(limit: 50);
     pending = await db.pending();
@@ -155,7 +151,6 @@ class AppState extends ChangeNotifier {
           await backups.snapshot(force: true, required: true);
           await db.setSetting('device_setup_mode', '1');
           await db.setSetting('access_verified', '0');
-          lockAdministration();
         } catch (_) {
           await db.setSetting('access_verified', previous ?? '0');
           rethrow;
@@ -172,18 +167,7 @@ class AppState extends ChangeNotifier {
     String store,
     String activationCode, {
     Future<String?> Function()? restoreBackup,
-    Future<bool> Function()? confirmUnauthenticatedBackup,
-    Future<bool> Function()? confirmMissingCloudBackupKey,
   }) => _onlineAction(() async {
-    Future<bool> confirmLegacyBackup() async {
-      if (cloud.role != 'admin') {
-        throw StateError(
-          'Somente administradores podem confirmar backups não autenticados.',
-        );
-      }
-      return confirmUnauthenticatedBackup?.call() ?? false;
-    }
-
     final changing = await db.setting('device_setup_mode') == '1';
     if (changing) {
       if ((await db.pending()).isNotEmpty ||
@@ -194,42 +178,22 @@ class AppState extends ChangeNotifier {
     }
     await cloud.configure(url, key, store);
     await cloud.activateDevice(activationCode);
-    if (cloud.role == 'admin') {
-      await adminGuard.load((await db.setting('binding'))!);
-      await adminGuard.resetAfterActivation(
-        sha256
-            .convert(
-              utf8.encode(
-                activationCode.trim().replaceAll('-', '').toUpperCase(),
-              ),
-            )
-            .toString(),
-      );
+    final binding = await db.setting('binding');
+    if (binding != null) {
+      await removeLegacyAdminPassword(binding);
+      _clearedLegacyPasswordBinding = binding;
+    }
+    if (await db.setting('admin_password_required') != null) {
+      await db.removeSetting('admin_password_required');
     }
     if (restoreBackup != null) {
       if (cloud.role != 'admin') {
         throw StateError('Somente administradores restauram backups.');
       }
       final backup = await restoreBackup();
-      if (backup != null) {
-        await db.restore(
-          backup,
-          confirmUnauthenticated: confirmLegacyBackup,
-          source: 'arquivo de primeiro acesso',
-        );
-      }
+      if (backup != null) await db.restore(backup);
     }
-    if (restoreBackup == null) {
-      try {
-        await cloud.restoreOwnCloudBackup(
-          confirmUnauthenticated: confirmLegacyBackup,
-        );
-      } on BackupKeyUnavailableException {
-        final skip =
-            await (confirmMissingCloudBackupKey?.call() ?? Future.value(false));
-        if (!skip) rethrow;
-      }
-    }
+    if (restoreBackup == null) await cloud.restoreOwnCloudBackup();
     await cloud.sync();
     await db.removeSetting('device_setup_mode');
     await db.setSetting('access_verified', '1');
@@ -241,11 +205,6 @@ class AppState extends ChangeNotifier {
       throw StateError('Somente administradores classificam consumos antigos.');
     }
     return _onlineAction(() => cloud.assignLegacySector(id, sector, reason));
-  }
-
-  void lockAdministration() {
-    adminGuard.lock();
-    if (!_disposed) notifyListeners();
   }
 
   Future<void> logout() => _onlineAction(() => cloud.logout());
