@@ -66,8 +66,9 @@ class _ConnectionPageState extends State<ConnectionPage> {
       final raw = await read();
       if (raw == null || !mounted) return;
       final text = raw.trim();
-      if (RegExp(r'^[0-9A-Fa-f]{32}$').hasMatch(text)) {
-        password.text = text.toUpperCase();
+      final code = ActivationConfig.codeFromText(text);
+      if (code != null) {
+        password.text = code;
         return;
       }
       final data = ActivationConfig.decode(text);

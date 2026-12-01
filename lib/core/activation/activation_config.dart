@@ -60,6 +60,11 @@ class ActivationConfig {
   final ConnectionConfig connection;
   final String code, slot;
   const ActivationConfig(this.connection, this.code, this.slot);
+  static String? codeFromText(String text) {
+    final code = text.trim().replaceAll('-', '').toUpperCase();
+    return RegExp(r'^[0-9A-F]{32}$').hasMatch(code) ? code : null;
+  }
+
   void validate() {
     connection.validate();
     if (!RegExp(r'^[0-9A-F]{32}$').hasMatch(code) ||

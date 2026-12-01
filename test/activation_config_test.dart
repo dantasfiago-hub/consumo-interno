@@ -21,6 +21,14 @@ void main() {
     expect(read.code, activation.code);
     expect(read.slot, 'cozinha');
   });
+  test('Código colado aceita letras minúsculas e hífens opcionais', () {
+    expect(ActivationConfig.codeFromText('a' * 32), 'A' * 32);
+    expect(
+      ActivationConfig.codeFromText('AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA'),
+      'A' * 32,
+    );
+    expect(ActivationConfig.codeFromText('ativação inválida'), isNull);
+  });
   test('Rejeita payload estranho, URL insegura e chave privilegiada', () {
     expect(() => ActivationConfig.decode('{}'), throwsFormatException);
     expect(
