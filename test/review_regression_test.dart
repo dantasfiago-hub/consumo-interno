@@ -205,10 +205,7 @@ void main() {
     try {
       final text = await db.backup();
       await db.setSetting('binding', 'loja/ana');
-      await expectLater(
-        db.restore(text, confirmUnauthenticated: () async => true),
-        throwsStateError,
-      );
+      await expectLater(db.restore(text), throwsStateError);
       expect(await db.products(), isEmpty);
     } finally {
       await db.close();
@@ -222,10 +219,7 @@ void main() {
       try {
         await db.setSetting('role', 'admin');
         await db.setSetting('access_verified', '1');
-        await copy.restore(
-          await db.backup(),
-          confirmUnauthenticated: () async => true,
-        );
+        await copy.restore(await db.backup());
         final s = SessionController(copy);
         await s.load();
         expect(s.canManage, false);
@@ -370,10 +364,7 @@ void main() {
         ...c.toJson(),
         'cancelled_at': '2026-10-04T13:00:00Z',
       });
-      await copy.restore(
-        await db.backup(),
-        confirmUnauthenticated: () async => true,
-      );
+      await copy.restore(await db.backup());
       expect(
         (await copy.record('consumption', 'c'))!['cancelled_at'],
         '2026-10-04T13:00:00Z',

@@ -9,7 +9,8 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  drift: 2.32.0
+  drift: 2.28.2
+  sqlite3_flutter_libs: 0.5.39
   path_provider: 2.1.5
   path: 1.9.1
   uuid: 4.5.1
@@ -25,8 +26,6 @@ dependencies:
   pdf: 3.11.3
   flutter_secure_storage: 9.2.4
   google_mlkit_text_recognition: 1.0.3
-  sqlite3: 3.1.5
-  cryptography: 2.7.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -38,8 +37,4 @@ flutter:
     - assets/fonts/Roboto-Regular.ttf
     - assets/fonts/Roboto-Bold.ttf
     - assets/fonts/Roboto_LICENSE.txt
-hooks:
-  user_defines:
-    sqlite3:
-      source: sqlite3mc
 

@@ -67,14 +67,11 @@ void main() {
         await same.setSetting('binding', 'loja/ana');
         await same.setSetting('role', 'operator');
         await same.setSetting('sector', 'cozinha');
-        await same.restore(backup, confirmUnauthenticated: () async => true);
+        await same.restore(backup);
         expect(await same.setting('role'), 'operator');
         expect(await same.setting('sector'), 'cozinha');
         await other.setSetting('binding', 'loja/bruno');
-        await expectLater(
-          other.restore(backup, confirmUnauthenticated: () async => true),
-          throwsStateError,
-        );
+        await expectLater(other.restore(backup), throwsStateError);
         expect(await other.products(), isEmpty);
         expect(jsonDecode(await other.backup())['binding'], 'loja/bruno');
       } finally {

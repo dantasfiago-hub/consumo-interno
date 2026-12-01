@@ -12,7 +12,6 @@ import 'package:flutter/services.dart';
 import '../core/activation/activation_config.dart';
 import '../core/activation/qr_image_decoder.dart';
 import '../core/access/sectors.dart';
-import '../core/backup/backup_confirmation.dart';
 import '../features/activation/presentation/activation_qr_page.dart';
 
 /// First provisioning only. No local administrator fallback is offered.
@@ -162,9 +161,9 @@ class _ConnectionPageState extends State<ConnectionPage> {
                   onPressed: busy
                       ? null
                       : () => _readQr(
-                          () async => (await Clipboard.getData(
-                            Clipboard.kTextPlain,
-                          ))?.text,
+                          () async =>
+                              (await Clipboard.getData(Clipboard.kTextPlain))
+                                  ?.text,
                         ),
                   child: const Text('Colar ativação'),
                 ),
@@ -245,10 +244,6 @@ class _ConnectionPageState extends State<ConnectionPage> {
                                   );
                                 }
                               : null,
-                          confirmUnauthenticatedBackup: () =>
-                              confirmUnauthenticatedBackup(context),
-                          confirmMissingCloudBackupKey: () =>
-                              confirmMissingCloudBackupKey(context),
                         );
                         if (mounted) {
                           password.clear();
