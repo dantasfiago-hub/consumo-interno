@@ -23,7 +23,7 @@ Execute somente as migrações posteriores à última que já aplicou, em ordem.
 1. Crie o projeto e habilite Authentication → Allow anonymous sign-ins.
 2. Execute `schema.sql` e todas as migrações 002 a 013, nessa ordem.
 3. Execute uma única vez `setup_sector_devices.sql`, alterando o nome da loja. Guarde o UUID e os códigos iniciais de uso único, válidos por 24 horas.
-4. Ative o aparelho administrativo com o QR/código fornecido. Se o aplicativo não tiver conexão incorporada e você recebeu somente o código, informe URL HTTPS, chave pública e UUID da loja em **Avançado**.
+4. Ative o aparelho administrativo com o QR/código fornecido. Se o aplicativo não tiver conexão incorporada e você recebeu somente o código, informe URL HTTPS, chave pública e UUID da loja em **Avançado**. Não é mais necessário definir senha administrativa.
 5. Na administração, gere códigos/QRs para os demais aparelhos. Cada aparelho tem um código próprio; pode haver várias máquinas por setor e vários administradores.
 
 Não é necessário criar funcionários ou e-mails. O Supabase cria identidades técnicas anônimas; não as apague enquanto os aparelhos dependerem delas. Não use `service_role` nem `sb_secret_` no aplicativo. Recomenda-se ativar CAPTCHA ou limite de taxa para logins anônimos no Supabase.
@@ -54,6 +54,7 @@ A leitura pela câmera e o OCR local estão disponíveis no Android; permita o a
 - Para trocar de setor ou de loja, use **Sair ou trocar de setor** e um novo código autorizado. A saída exige sincronização concluída e backup local. Os dados antigos permanecem na nuvem e na cópia local; rascunhos ainda não lançados são descartados com confirmação. Não apague banco ou credenciais para contornar pendências.
 - Backups: até quatro cópias locais por vínculo (intervalo automático semanal) e duas na nuvem por aparelho; a nuvem é verificada no máximo a cada 30 minutos após sincronizar. Novas cópias usam envelope v1 com SHA-256 para detectar corrupção, sem autenticação ou criptografia.
 - Backups v2/v3 que já tenham sido enviados à nuvem não podem ser restaurados nesta versão. Não há conversão automática; exporte ou preserve esses arquivos antes de atualizar se precisar deles.
+- A administração não pede senha local nesta versão, inclusive em aparelhos que já tinham uma configurada; a credencial local antiga é apagada. Qualquer pessoa com acesso ao aparelho administrativo pode usar suas funções. Aparelhos ativados como setor continuam limitados pelo papel autorizado no Supabase.
 
 ## Estado da validação
 

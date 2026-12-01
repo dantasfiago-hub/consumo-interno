@@ -4,7 +4,6 @@ import '../features/administration/presentation/administration_page.dart';
 import 'app_state.dart';
 import '../features/settings/presentation/appearance_card.dart';
 import 'connection_page.dart';
-import 'admin_unlock_page.dart';
 import '../core/access/sectors.dart';
 import '../features/exports/presentation/exports_page.dart';
 import '../features/products/presentation/products_page.dart';
@@ -149,9 +148,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused && widget.state.adminProtected) {
-      widget.state.lockAdministration();
-    }
     if (state == AppLifecycleState.resumed) widget.state.sync();
   }
 
@@ -193,9 +189,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     builder: (context, _) {
       final s = widget.state;
       if (!s.session.accessReady) return ConnectionPage(state: s);
-      if (s.adminProtected && !s.adminGuard.unlocked) {
-        return AdminUnlockPage(state: s);
-      }
       final destinations = s.canManage ? adminDestinations : sectorDestinations;
       if (!destinations.any((item) => item.destination == selected)) {
         selected = destinations.first.destination;
@@ -274,12 +267,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               onPressed: s.syncing ? null : leave,
               icon: const Icon(Icons.logout),
             ),
-            if (s.adminProtected)
-              IconButton(
-                tooltip: 'Bloquear administração',
-                onPressed: s.lockAdministration,
-                icon: const Icon(Icons.lock_outline),
-              ),
             if (wide)
               Padding(
                 padding: const EdgeInsets.all(12),

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -7,7 +8,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:consumo_interno/app/app_state.dart';
 import 'package:consumo_interno/app/app.dart';
-import 'package:consumo_interno/core/access/admin_guard.dart';
 import 'package:consumo_interno/infrastructure/local/database.dart';
 import 'package:consumo_interno/infrastructure/cloud/cloud_service.dart';
 
@@ -78,15 +78,6 @@ void main() {
       }
     },
   );
-  test('PBKDF2 coincide com vetor independente de SHA-256', () {
-    expect(
-      deriveAdminPassword({
-        'password': 'a',
-        'salt': base64Encode(List.generate(16, (i) => i)),
-      }),
-      'gNQMfiwu11bDbW/6lJnBR/CP2ZKdylDo67RFaA/ovhs=',
-    );
-  });
   test(
     'Credencial perdida em banco vinculado não cria outra identidade',
     () async {
@@ -107,30 +98,6 @@ void main() {
         await db.close();
         client.close();
       }
-    },
-  );
-  test(
-    'Senha administrativa persiste, bloqueia ao reiniciar e código antigo não a apaga',
-    () async {
-      final guard = AdminGuard();
-      await guard.load('loja|admin');
-      await guard.resetAfterActivation('generation1');
-      await expectLater(guard.create('123'), throwsFormatException);
-      await guard.create('senha-de-teste-segura');
-      expect(guard.unlocked, true);
-      final reopened = AdminGuard();
-      await reopened.load('loja|admin');
-      expect(reopened.unlocked, false);
-      expect(reopened.configured, true);
-      await expectLater(reopened.unlock('incorreta'), throwsStateError);
-      await reopened.resetAfterActivation('generation1');
-      expect(reopened.configured, true);
-      await reopened.unlock('senha-de-teste-segura');
-      expect(reopened.unlocked, true);
-      reopened.lock();
-      expect(reopened.unlocked, false);
-      await reopened.resetAfterActivation('generation2');
-      expect(reopened.configured, false);
     },
   );
   testWidgets(
@@ -166,7 +133,7 @@ void main() {
     },
   );
   testWidgets(
-    'Administração vinculada exige senha e bloqueia ações antes de desbloquear',
+    'Administração abre sem senha e limpa credenciais locais antigas',
     (tester) async {
       final db = LocalDatabase(NativeDatabase.memory());
       final state = AppState(db);
@@ -176,15 +143,27 @@ void main() {
       });
       await db.setSetting('role', 'admin');
       await db.setSetting('access_verified', '1');
-      await db.setSetting('binding', 'loja|admin');
+      const binding = 'loja|admin';
+      await db.setSetting('binding', binding);
+      await db.setSetting('admin_password_required', '1');
       await db.setSetting('auto_backup', 'false');
+      final passwordKey = 'admin_guard_${sha256.convert(utf8.encode(binding))}';
+      const secureStorage = FlutterSecureStorage();
+      await secureStorage.write(key: passwordKey, value: 'legacy-hash');
+      await secureStorage.write(
+        key: '${passwordKey}_lock',
+        value: '{"failures":5}',
+      );
       await state.load();
-      expect(state.canManage, false);
-      expect(state.accessReady, false);
-      expect(() => state.runAdministration(() async {}), throwsStateError);
+      expect(state.canManage, true);
+      expect(state.accessReady, true);
+      expect(await secureStorage.read(key: passwordKey), isNull);
+      expect(await secureStorage.read(key: '${passwordKey}_lock'), isNull);
+      expect(await db.setting('admin_password_required'), isNull);
       await tester.pumpWidget(ConsumptionApp(state: state));
       await tester.pumpAndSettle();
-      expect(find.text('Definir senha'), findsOneWidget);
+      expect(find.text('Definir senha'), findsNothing);
+      expect(find.text('Acesso administrativo'), findsNothing);
       expect(find.text('E-mail'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },

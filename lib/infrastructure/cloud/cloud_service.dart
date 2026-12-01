@@ -297,7 +297,6 @@ class CloudService implements ExportRepository {
     }
     await _acceptSession(data);
     await db.setSetting('device_mode', '1');
-    if (role == 'admin') await db.setSetting('admin_password_required', '1');
     return result['duplicate'] != true;
   }
 
@@ -428,7 +427,7 @@ class CloudService implements ExportRepository {
   Future<void> logout() async {
     if (await db.setting('device_mode') == '1') {
       throw const CloudException(
-        'A credencial do aparelho deve ser preservada. Use Bloquear administração.',
+        'A credencial do aparelho deve ser preservada. Use Sair ou trocar de setor para bloquear o acesso e configurar novamente.',
       );
     }
     // Local database stays bound to its original user. Never mix accounts.

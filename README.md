@@ -36,6 +36,8 @@ Fila e registro são gravados na mesma transação. UUIDs tornam reenvios idempo
 
 O banco SQLite permanece sem criptografia em repouso. Backups locais mantêm 4 cópias por vínculo; remotos mantêm 2 por loja/conta/dispositivo. Novos backups usam envelope v1 com SHA-256 para detectar corrupção, sem autenticação. Em instalação vazia, há recuperação remota autorizada antes da sincronização. Backups remotos v2/v3 não são legíveis por esta versão.
 
+A administração não tem senha local: qualquer pessoa com acesso ao aparelho autorizado como administrador pode usar suas funções. Aparelhos de setor permanecem limitados pelo papel e setor aprovados no Supabase.
+
 ## Instalação e testes
 
 Leia [LEIA_PRIMEIRO.md](LEIA_PRIMEIRO.md) antes de atualizar: a versão 1.4 muda da antiga assinatura debug para a chave release do kit privado. Sincronize e preserve backups antes de desinstalar.

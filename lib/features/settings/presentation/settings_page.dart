@@ -150,12 +150,6 @@ class _SettingsPageState extends State<SettingsPage> {
                             icon: Icon(Icons.sync),
                             label: Text('Sincronizar agora'),
                           ),
-                          TextButton(
-                            onPressed: busy
-                                ? null
-                                : widget.state.lockAdministration,
-                            child: const Text('Bloquear administração'),
-                          ),
                         ],
                       ),
                       if (busy)

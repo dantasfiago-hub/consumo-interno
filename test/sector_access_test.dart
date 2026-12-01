@@ -193,7 +193,7 @@ void main() {
     await tester.pumpWidget(ConsumptionApp(state: state));
     await tester.pumpAndSettle();
     expect(state.accessReady, false);
-    expect(find.text('Ativar aparelho'), findsOneWidget);
+    expect(find.text('Configuração do aparelho'), findsOneWidget);
     expect(find.text('Cadastrar produto'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     state.dispose();
