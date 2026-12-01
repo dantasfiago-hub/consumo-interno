@@ -45,6 +45,15 @@ class ConnectionDefaults {
     'DEFAULT_SUPABASE_PUBLIC_KEY',
   );
   static const store = String.fromEnvironment('DEFAULT_STORE_ID');
+
+  static ConnectionConfig? get configuredConnection {
+    if (url.trim().isEmpty ||
+        publicKey.trim().isEmpty ||
+        store.trim().isEmpty) {
+      return null;
+    }
+    return ConnectionConfig(url, publicKey, store);
+  }
 }
 
 class ActivationConfig {

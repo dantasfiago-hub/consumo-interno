@@ -23,7 +23,7 @@ Execute somente as migrações posteriores à última que já aplicou, em ordem.
 1. Crie o projeto e habilite Authentication → Allow anonymous sign-ins.
 2. Execute `schema.sql` e todas as migrações 002 a 013, nessa ordem.
 3. Execute uma única vez `setup_sector_devices.sql`, alterando o nome da loja. Guarde o UUID e os códigos iniciais de uso único, válidos por 24 horas.
-4. Ative o aparelho administrativo. Sem configuração incorporada, preencha URL HTTPS, chave pública e UUID da loja, junto com o código administrativo. Defina a senha local.
+4. Ative o aparelho administrativo com o QR/código fornecido. Se o aplicativo não tiver conexão incorporada e você recebeu somente o código, informe URL HTTPS, chave pública e UUID da loja em **Avançado**.
 5. Na administração, gere códigos/QRs para os demais aparelhos. Cada aparelho tem um código próprio; pode haver várias máquinas por setor e vários administradores.
 
 Não é necessário criar funcionários ou e-mails. O Supabase cria identidades técnicas anônimas; não as apague enquanto os aparelhos dependerem delas. Não use `service_role` nem `sb_secret_` no aplicativo. Recomenda-se ativar CAPTCHA ou limite de taxa para logins anônimos no Supabase.
@@ -39,7 +39,7 @@ flutter test
 
 Na primeira abertura após esta atualização, o SQLite local migra automaticamente para o schema 4 e preenche o índice textual do histórico em lotes. O banco permanece em SQLite padrão, sem criptografia ou chaves por instalação. Mantenha uma cópia de segurança e deixe a primeira abertura terminar; não é necessário executar SQL no Supabase.
 
-Para deixar a conexão incorporada, configure `config/connection.local.json` e use `--dart-define-from-file=config/connection.local.json` ao compilar. O modelo está em `config/connection.example.json`. Android release exige o kit de assinatura privado existente ([guia](docs/COMPILAR_ANDROID.md)); Windows exige Flutter e Visual Studio C++ no Windows. A pasta `supabase` pode permanecer no projeto; os SQL precisam ser executados separadamente na nuvem. Recompile todos os aparelhos depois de atualizar: os binários anteriores não incluem as alterações novas.
+Para deixar a conexão incorporada, configure `config/connection.local.json` e use `--dart-define-from-file=config/connection.local.json` ao compilar. O modelo está em `config/connection.example.json`. Com os três valores incorporados, a tela pede somente o código de ativação e oculta os campos de conexão manual; sem eles, QR/colar é o caminho principal e os campos ficam em **Avançado**. Android release exige o kit de assinatura privado existente ([guia](docs/COMPILAR_ANDROID.md)); Windows exige Flutter e Visual Studio C++ no Windows. A pasta `supabase` pode permanecer no projeto; os SQL precisam ser executados separadamente na nuvem. Recompile todos os aparelhos depois de atualizar: os binários anteriores não incluem as alterações novas.
 
 Os testes de backend (`tests_backend`, `npm ci && npm test`) aplicam `schema.sql` e todas as migrações em ordem num PostgreSQL em memória.
 
