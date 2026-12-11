@@ -64,18 +64,18 @@ int parseSumQuantity(String text, String unit) {
   String kilograms,
   String grams,
 ) {
-  final kg = parseSumScaled(
+  final kgInThousandths = parseSumScaled(
     kilograms.trim().isEmpty ? '0' : kilograms,
-    0,
+    3,
     allowZero: true,
-    maximum: 999999999,
+    maximum: 999999999999,
   );
   final g = parseSumScaled(
     grams.trim().isEmpty ? '0' : grams,
     0,
     allowZero: true,
   );
-  final total = kg * 1000 + g;
+  final total = kgInThousandths + g;
   if (total > 999999999999) {
     throw const FormatException('O peso ultrapassa o limite permitido.');
   }

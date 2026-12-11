@@ -21,19 +21,36 @@ class QuantityFields extends StatefulWidget {
 }
 
 class _QuantityFieldsState extends State<QuantityFields> {
+  final _kilogramsFocus = FocusNode();
   final _gramsFocus = FocusNode();
   String get unit => widget.unit;
   TextEditingController get whole => widget.whole;
   TextEditingController get grams => widget.grams;
+  FocusNode get _wholeFocus => widget.wholeFocusNode ?? _kilogramsFocus;
 
   @override
   void initState() {
     super.initState();
-    _gramsFocus.addListener(_onFocusChanged);
+    _kilogramsFocus.addListener(_onKilogramsFocusChanged);
+    widget.wholeFocusNode?.addListener(_onKilogramsFocusChanged);
+    _gramsFocus.addListener(_onGramsFocusChanged);
   }
 
-  void _onFocusChanged() {
-    if (!_gramsFocus.hasFocus) _normalizeGrams();
+  @override
+  void didUpdateWidget(covariant QuantityFields oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.wholeFocusNode != widget.wholeFocusNode) {
+      oldWidget.wholeFocusNode?.removeListener(_onKilogramsFocusChanged);
+      widget.wholeFocusNode?.addListener(_onKilogramsFocusChanged);
+    }
+  }
+
+  void _onKilogramsFocusChanged() {
+    if (!_wholeFocus.hasFocus) _normalizeWeight();
+  }
+
+  void _onGramsFocusChanged() {
+    if (!_gramsFocus.hasFocus) _normalizeWeight();
   }
 
   void _write(TextEditingController controller, int number) {
@@ -49,7 +66,7 @@ class _QuantityFieldsState extends State<QuantityFields> {
     _write(grams, total % 1000);
   }
 
-  void _normalizeGrams() {
+  void _normalizeWeight() {
     if (unit != 'KG') return;
     try {
       final g = parseSumScaled(
@@ -57,7 +74,7 @@ class _QuantityFieldsState extends State<QuantityFields> {
         0,
         allowZero: true,
       );
-      if (g < 1000) return;
+      if (g < 1000 && !RegExp(r'[,.]').hasMatch(whole.text)) return;
       final parts = normalizeSumWeightParts(whole.text, grams.text);
       _setWeight(parts.kilograms * 1000 + parts.grams);
     } on FormatException {
@@ -76,7 +93,10 @@ class _QuantityFieldsState extends State<QuantityFields> {
 
   @override
   void dispose() {
-    _gramsFocus.removeListener(_onFocusChanged);
+    widget.wholeFocusNode?.removeListener(_onKilogramsFocusChanged);
+    _kilogramsFocus.removeListener(_onKilogramsFocusChanged);
+    _kilogramsFocus.dispose();
+    _gramsFocus.removeListener(_onGramsFocusChanged);
     _gramsFocus.dispose();
     super.dispose();
   }
@@ -91,29 +111,33 @@ class _QuantityFieldsState extends State<QuantityFields> {
   }) => ValueListenableBuilder<TextEditingValue>(
     valueListenable: controller,
     builder: (context, value, _) {
+      final isKilograms = id == 'quantity-kg';
+      final isGrams = id == 'quantity-grams';
+      final decimals = isKilograms ? 3 : 0;
+      final fieldMaximum = isKilograms ? 999999999999 : maximum;
       int? number;
       try {
         number = parseSumScaled(
           value.text.trim().isEmpty ? '0' : value.text,
-          0,
+          decimals,
           allowZero: true,
-          maximum: maximum,
+          maximum: fieldMaximum,
         );
       } on FormatException {
         // Do not discard an unfinished/invalid expression when stepping.
       }
-      final isGrams = id == 'quantity-grams';
-      final weight = isGrams ? _weight() : null;
+      final weight = isGrams || isKilograms ? _weight() : null;
       void step(int delta) {
-        if (isGrams) {
+        if (isGrams || isKilograms) {
           // Read again: losing focus may already have normalized the fields.
           final current = _weight();
+          final increment = isKilograms ? delta * 1000 : delta;
           if (current == null ||
-              current + delta < 0 ||
-              current + delta > 999999999999) {
+              current + increment < 0 ||
+              current + increment > 999999999999) {
             return;
           }
-          _setWeight(current + delta);
+          _setWeight(current + increment);
           return;
         }
         if (number == null) return;
@@ -131,7 +155,9 @@ class _QuantityFieldsState extends State<QuantityFields> {
             key: ValueKey('$id-minus'),
             tooltip: 'Diminuir $label',
             onPressed:
-                (isGrams
+                (isKilograms
+                    ? weight == null || weight < 1000
+                    : isGrams
                     ? weight == null || weight <= 0
                     : number == null || number <= 0)
                 ? null
@@ -143,20 +169,38 @@ class _QuantityFieldsState extends State<QuantityFields> {
               key: ValueKey(id),
               controller: controller,
               label: label,
-              maximum: maximum,
-              focusNode: isGrams ? _gramsFocus : focusNode,
-              onSubmitted: isGrams ? (_) => _normalizeGrams() : null,
+              decimals: decimals,
+              maximum: fieldMaximum,
+              focusNode: isGrams
+                  ? _gramsFocus
+                  : isKilograms
+                  ? _wholeFocus
+                  : focusNode,
+              onSubmitted: isGrams || isKilograms
+                  ? (_) => _normalizeWeight()
+                  : null,
               format: (n) {
+                if (isKilograms) {
+                  final fraction = (n % 1000).toString().padLeft(3, '0');
+                  final trimmedFraction = fraction.replaceFirst(
+                    RegExp(r'0+$'),
+                    '',
+                  );
+                  return '${n ~/ 1000}${trimmedFraction.isEmpty ? '' : ',$trimmedFraction'} kg';
+                }
                 if (!isGrams) return '$n $suffix';
-                final parts = normalizeSumWeightParts(whole.text, grams.text);
-                return '${parts.kilograms} kg e ${parts.grams} g';
+                final parts = _weight();
+                if (parts == null) {
+                  return 'Complete o peso para ver o resultado.';
+                }
+                return '${parts ~/ 1000} kg e ${parts % 1000} g';
               },
             ),
           ),
           IconButton(
             key: ValueKey('$id-plus'),
             tooltip: 'Aumentar $label',
-            onPressed: isGrams
+            onPressed: isGrams || isKilograms
                 ? (weight == null || weight >= 999999999999
                       ? null
                       : () => step(1))
@@ -190,8 +234,9 @@ class _QuantityFieldsState extends State<QuantityFields> {
           const SizedBox(height: 8),
           const Text(
             'Ex.: kg 2+1 e gramas 200+150 = 3 kg e 350 g. '
-            'Acima de 999 g, o excedente vira kg ao sair do campo ou confirmar. '
-            'O resultado aparece enquanto você digita. Cada botão altera 1.',
+            'Também aceite kg com decimal, como 1,5 ou 1.5 (1 kg e 500 g). '
+            'Use até três casas; acima de 999 g, o excedente também vira kg '
+            'ao sair do campo. O resultado aparece enquanto você digita.',
           ),
         ],
       ],

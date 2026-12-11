@@ -47,6 +47,8 @@ Os testes de backend (`tests_backend`, `npm ci && npm test`) aplicam `schema.sql
 
 No lançamento, **Ler etiqueta** aceita etiquetas de balança. O padrão EAN-13 usa prefixo `2`, 6 dígitos de código interno e 5 dígitos de valor total em centavos; o dígito verificador é validado. Administradores ajustam o layout em Configurações, localmente em cada aparelho.
 
+A quantidade em KG aceita decimal no campo de quilogramas com vírgula ou ponto: `1,5` ou `1.5` representa 1 kg e 500 g; até três casas decimais são reconhecidas. A quantidade também pode ser informada nos campos separados de kg e gramas.
+
 A leitura pela câmera e o OCR local estão disponíveis no Android; permita o acesso à câmera quando solicitado. No Windows, digite, cole ou use um leitor USB tipo teclado no campo **Código da etiqueta** e informe a quantidade manualmente. A imagem da câmera não é armazenada nem enviada.
 
 - Os setores acessam apenas lançamento/cancelamento e seus produtos. Cozinha e Padaria informam só a quantidade; Horti Fruti informa quantidade e valor total.
