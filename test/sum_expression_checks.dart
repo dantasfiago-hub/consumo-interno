@@ -29,6 +29,11 @@ void main() {
   equals(parseSumScaled('999999999998+1', 0), 999999999999);
   equals(parseSumQuantity('10+20+5', 'UN'), 35000);
   equals(parseSumQuantity('1,5+2,3', 'KG'), 3800);
+  equals(parseSumWeightParts('1,5', '0'), 1500);
+  equals(parseSumWeightParts('1.5', '0'), 1500);
+  equals(parseSumWeightParts('1.005', '0'), 1005);
+  equals(parseSumWeightParts('1.5+0,25', '0'), 1750);
+  equals(parseSumWeightParts('1,5', '20'), 1520);
   equals(parseSumWeightParts('2+1', '200+150'), 3350);
   equals(parseSumWeightParts('', '500'), 500);
   equals(parseSumWeightParts('1', ''), 1000);
@@ -71,7 +76,7 @@ void main() {
   rejects(() => normalizeSumWeightParts('0', '-1'));
   rejects(() => parseSumWeightParts('1+', '0'));
   rejects(() => parseSumWeightParts('', ''));
-  rejects(() => parseSumWeightParts('1,5', '0'));
+  rejects(() => parseSumWeightParts('1,0000', '0'));
   rejects(() => parseSumScaled(List.filled(101, '1').join('+'), 0));
   // Many exact fractional additions must not accumulate floating-point error.
   equals(parseSumScaled(List.filled(40, '0,01').join('+'), 2), 40);

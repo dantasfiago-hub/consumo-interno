@@ -110,6 +110,50 @@ void main() {
     grams.dispose();
   });
 
+  testWidgets('Peso em kg converte vírgula e ponto decimal para gramas', (
+    tester,
+  ) async {
+    final whole = TextEditingController(text: '0');
+    final grams = TextEditingController(text: '0');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: QuantityFields(unit: 'KG', whole: whole, grams: grams),
+        ),
+      ),
+    );
+    final gramField = find.descendant(
+      of: find.byKey(const ValueKey('quantity-grams')),
+      matching: find.byType(TextField),
+    );
+    final kgField = find.descendant(
+      of: find.byKey(const ValueKey('quantity-kg')),
+      matching: find.byType(TextField),
+    );
+
+    await tester.enterText(kgField, '1,5');
+    await tester.pump();
+    expect(find.text('Resultado: 1 kg e 500 g'), findsOneWidget);
+    await tester.tap(gramField);
+    await tester.pump();
+    expect(whole.text, '1');
+    expect(grams.text, '500');
+
+    grams.text = '0';
+    await tester.tap(kgField);
+    await tester.enterText(kgField, '2.075');
+    await tester.pump();
+    expect(find.text('Resultado: 2 kg e 75 g'), findsOneWidget);
+    await tester.tap(gramField);
+    await tester.pump();
+    expect(whole.text, '2');
+    expect(grams.text, '75');
+
+    await tester.pumpWidget(const SizedBox());
+    whole.dispose();
+    grams.dispose();
+  });
+
   testWidgets('Somas incompletas e excesso no limite não alteram os campos', (
     tester,
   ) async {
